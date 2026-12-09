@@ -5618,7 +5618,7 @@ cargar(); nuevaActividadApoyo(); render();
            // ==========================================
     // INYECCIÓN DEFINITIVA DESDE MONDAY
     // ==========================================
-    const MONDAY_TOKEN = 'PEGA_TU_TOKEN_AQUI'; 
+    const MONDAY_TOKEN = 'const MONDAY_TOKEN = "{{ process.env.MONDAY_TOKEN }}"; '; 
     const MONDAY_BOARD_ID = '18410545415';
 
     async function inyectarDatosMonday() {
@@ -5681,7 +5681,7 @@ let fechaMonday = getCol(item, 'lookup_mm7yhwdv') || getCol(item, 'date_mm2vmrax
                 termino: fechaFormateada, 
                 fechaEntrega: fechaFormateada,
                 
-                // 🔥 ESTAS DOS LÍNEAS SON LA CLAVE 🔥
+      
                 // El HTML de Nicole lee estas variables internas para dibujar la tabla
                 fechaInicio: fechaFormateada, 
                 fechaTermino: fechaFormateada,
