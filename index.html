@@ -5618,71 +5618,165 @@ cargar(); nuevaActividadApoyo(); render();
            // ==========================================
     // INYECCIÓN DEFINITIVA DESDE MONDAY
     // ==========================================
-
     const MONDAY_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJ0aWQiOjczMTYxMzM1MCwiYWFpIjoxMSwidWlkIjoxMjM0NjE4MzUsImlhZCI6IjIwMjYtMTItMDlUMTg6NDY6NTkuOTk5WiIsInBlciI6Im1lOndyaXRlIiwiYWN0aWQiOjE3MzY2OTEyLCJyZ24iOiJ1c2UxIn0.nNSxJ731if-FTBPDspTQAbyLOCkxe_fQnImvlFwDSgE'; 
     const MONDAY_BOARD_ID = '18410545415';
 
-    async function inyectarDatosMonday() {
-        console.log("Conectando a Monday...");
-        
-        const query = `query { 
-            boards(ids: ${MONDAY_BOARD_ID}) { 
-                items_page(limit: 500) { 
-                    items { 
-                        name 
-                        column_values { id text } 
-                    } 
-                } 
-            } 
-        }`;
-        
-        try {
-            const res = await fetch("https://api.monday.com/v2", {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': MONDAY_TOKEN },
-                body: JSON.stringify({ query: query })
-            });
-            
-            const data = await res.json();
-            const items = data.data.boards[0].items_page.items;
-            
-            const getCol = (item, colId) => {
-                if (!item.column_values) return ''; // Seguro para ítems vacíos
-                const col = item.column_values.find(c => c.id === colId);
-                return col ? col.text : '';
-};
+async function inyectarDatosMonday() {
+    console.log("Conectando al backend de Monday...");
+    
+    try {
+        const res = await fetch('/api/monday', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                action: 'list',
+                boardId: '18410545415'
+            })
+        });
 
-            const otsTransformadas = items.map(item => {
-                // 1. Fecha Real
-                // Usamos Cronograma estimado (lookup_mm7yhwdv) como prioridad
-let fechaMonday = getCol(item, 'lookup_mm7yhwdv') || getCol(item, 'date_mm2vmrax');
-                let fechaFormateada = '01/01/2026'; 
-                
-                if (fechaMonday) {
-                    let fechaSola = fechaMonday.split(' - ')[0]; 
-                    if (fechaSola.includes('-')) {
-                        const partes = fechaSola.split('-'); 
-                        if (partes.length === 3) {
-                            fechaFormateada = `${partes[2]}/${partes[1]}/${partes[0]}`; 
+        if (!res.ok) {
+            throw new Error(`Error del backend: HTTP ${res.status}`);
+        }
+
+        const respuesta = await res.json();
+
+        if (respuesta.error) {
+            throw new Error(respuesta.error);
+        }
+
+        if (!Array.isArray(respuesta.items)) {
+            throw new Error('El backend no devolvió una lista válida en "items".');
+        }
+
+        const items = respuesta.items;
+
+        const getColumn = (item, columnId) => {
+            const columnas = item?.column_values || [];
+            return columnas.find(columna => columna.id === columnId) || null;
+        };
+
+        const getColText = (item, columnId) => {
+            const columna = getColumn(item, columnId);
+            return columna?.text?.trim() || '';
+        };
+
+        const formatearFecha = valor => {
+            if (!valor) return '';
+
+            const texto = String(valor).trim();
+
+            const iso = texto.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+            if (iso) {
+                const [, anio, mes, dia] = iso;
+                return `${dia.padStart(2, '0')}/${mes.padStart(2, '0')}/${anio}`;
+            }
+
+            const diaMesAnio = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+            if (diaMesAnio) {
+                const [, dia, mes, anio] = diaMesAnio;
+                return `${dia.padStart(2, '0')}/${mes.padStart(2, '0')}/${anio}`;
+            }
+
+            return '';
+        };
+
+        const obtenerRangoFechas = item => {
+            const idsPosibles = [
+                'lookup_mm7yhwdv',
+                'lookup_mm38kccd',
+                'date_mm2vmrax'
+            ];
+
+            for (const id of idsPosibles) {
+                const columna = getColumn(item, id);
+                if (!columna) continue;
+
+                if (columna.value) {
+                    try {
+                        const valor = typeof columna.value === 'string'
+                            ? JSON.parse(columna.value)
+                            : columna.value;
+
+                        const inicio = formatearFecha(valor?.from);
+                        const termino = formatearFecha(valor?.to);
+
+                        if (inicio || termino) {
+                            return {
+                                inicio: inicio || termino,
+                                termino: termino || inicio
+                            };
                         }
+
+                        const fecha = formatearFecha(valor?.date);
+                        if (fecha) {
+                            return {
+                                inicio: fecha,
+                                termino: fecha
+                            };
+                        }
+                    } catch {
+                        // Se intentará interpretar el texto.
                     }
                 }
 
-                          return {
-                // Datos principales
-                ot: item.name, 
-                estado: getCol('color_mm2v118c') || 'Pendiente', 
+                const texto = columna.text?.trim();
+                if (!texto) continue;
+
+                const partes = texto.split(
+                    /\s+-\s+|\s+al\s+|\s+to\s+/i
+                );
+
+                if (partes.length >= 2) {
+                    const inicio = formatearFecha(partes[0]);
+                    const termino = formatearFecha(partes[1]);
+
+                    if (inicio || termino) {
+                        return {
+                            inicio: inicio || termino,
+                            termino: termino || inicio
+                        };
+                    }
+                }
+
+                const fecha = formatearFecha(texto);
+                if (fecha) {
+                    return {
+                        inicio: fecha,
+                        termino: fecha
+                    };
+                }
+            }
+
+            return {
+                inicio: '',
+                termino: ''
+            };
+        };
+
+        const otsTransformadas = items.map(item => {
+            const fechas = obtenerRangoFechas(item);
+            const nombre = item.name || '';
+
+            return {
+                id: item.id || '',
+                ot: nombre,
+
+                estado: getColText(item, 'color_mm2v118c') || 'Pendiente',
+                cliente: getColText(item, 'lookup_mm2v7fh9') || 'Sin cliente',
+                proyecto:
+                    getColText(item, 'lookup_mm2v87ck') ||
+                    nombre.split('/')[0] ||
+                    'Sin proyecto',
+                detalle:
+                    getColText(item, 'long_text_mm3cy4qe') ||
+                    'General',
+                comentario:
+                    getColText(item, 'long_text_mm3cy4qe') ||
+                    '',
                 
-                // Proyecto y Cliente (Usamos el que sí tiene datos)
-                proyecto: getCol('lookup_mm2v87ck') || item.name.split('/')[0] || 'Sin proyecto', 
-                detalle: getCol('long_text_mm3cy4qe') || 'General',
-                
-                // Fechas para la tabla
-                inicio: fechaFormateada, 
-                termino: fechaFormateada, 
-                fechaEntrega: fechaFormateada,
-                
-      
+                // 🔥 ESTAS DOS LÍNEAS SON LA CLAVE 🔥
                 // El HTML de Nicole lee estas variables internas para dibujar la tabla
                 fechaInicio: fechaFormateada, 
                 fechaTermino: fechaFormateada,
@@ -5698,29 +5792,54 @@ let fechaMonday = getCol(item, 'lookup_mm7yhwdv') || getCol(item, 'date_mm2vmrax
                 hh: {},
                 fechas: {}
             };
-            });
+        });
 
-            // ¡EL TRUCO! Le damos a Nicole los datos de trabajadores y áreas para que no falle
-            const trabajadoresDefault = [{ id: 't1', nombre: 'General', area: 'general', hh: 40 }];
-            const areasDefault = [{ id: 'general', nombre: 'General', color: '#5B3A87' }];
+        // Puente temporal para el motor actual de Nicole.
+        localStorage.setItem(
+            'pp_ots',
+            JSON.stringify(otsTransformadas)
+        );
 
-            // Guardamos todo en el localStorage como espera Nicole
-            localStorage.setItem('pp_ots', JSON.stringify(otsTransformadas));
-            localStorage.setItem('pp_trabajadores', JSON.stringify(trabajadoresDefault));
-            localStorage.setItem('pp_areas', JSON.stringify(areasDefault));
-            
-            console.log("¡Datos de Monday inyectados con éxito!");
-
-            // Recargamos solo una vez para que Nicole dibuje la tabla
-            if (!sessionStorage.getItem('recargado_monday')) {
-                sessionStorage.setItem('recargado_monday', 'true');
-                location.reload();
-            }
-            
-        } catch (error) {
-            console.error("Error conectando a Monday:", error);
+        if (!localStorage.getItem('pp_trabajadores')) {
+            localStorage.setItem(
+                'pp_trabajadores',
+                JSON.stringify([
+                    {
+                        id: 't1',
+                        nombre: 'General',
+                        area: 'general',
+                        hh: 40
+                    }
+                ])
+            );
         }
+
+        if (!localStorage.getItem('pp_areas')) {
+            localStorage.setItem(
+                'pp_areas',
+                JSON.stringify([
+                    {
+                        id: 'general',
+                        nombre: 'General',
+                        color: '#5B3A87'
+                    }
+                ])
+            );
+        }
+
+        console.log(
+            `Se inyectaron ${otsTransformadas.length} órdenes desde Monday.`
+        );
+
+        if (!sessionStorage.getItem('recargado_monday')) {
+            sessionStorage.setItem('recargado_monday', 'true');
+            location.reload();
+        }
+
+    } catch (error) {
+        console.error('Error conectando a Monday:', error);
     }
+}
 
     // Ejecutamos la inyección
     window.addEventListener('load', () => {
