@@ -276,110 +276,123 @@ export default async function handler(req, res) {
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '');
 
-      if (Array.isArray(ot?.etapas)) {
-  for (const etapa of ot.etapas) {
-
-    // Equivalencias entre Nicole y Monday
-    const equivalenciasAreas = {
-      'madera': 'MADERA',
-      'laser': 'LÁSER',
-      'soldadura': 'METALURGÍA',
-      'electricidad': 'ELECTRICIDAD',
-      'embalaje': 'EMBALAJE',
-      'acrilico': 'ACRÍLICO',
-      'pintura': 'PINTURA',
-      'emplaque': 'IMPRESIÓN Y EMPLAQUE',
-      'cama-plana': 'IMPRESIÓN POP'
-    };
-
-    const areaId = String(
-      etapa.areaId || etapa.area || ''
-    ).trim();
-
-    // Diseño Industrial no existe en Monday
-    if (areaId === 'diseno-industrial') continue;
-
-    const nombreSubitem = equivalenciasAreas[areaId] || areaId;
-
-    const horasEstimadas = Number(etapa.hh || 0);
-
-    try {
-      let subitem = null;
-
-      // Esperar los subelementos automáticos de Monday
-
-      for (let intento = 0; intento < 8; intento++) {
-        const resultado = await mondayFetch(`
-          query ($parentId: ID!) {
-            items(ids: [$parentId]) {
-              subitems {
-                id
-                name
-              }
-            }
-          }
-        `, {
-          parentId: String(item.id)
-        });
-
-        const existentes =
-          resultado.data?.items?.[0]?.subitems || [];
-
-        subitem = existentes.find(s =>
-          normalizarNombre(s.name) ===
-          normalizarNombre(nombreSubitem)
-        );
-
-        if (subitem) {
-          break;
-        }
-
-        if (intento < 7) {
-          await new Promise(resolve =>
-            setTimeout(resolve, 1000)
-          );
+      const equivalencias = {
+        madera: 'Madera', laser: 'Láser', soldadura: 'Metalurgia',
+        metalurgia: 'Metalurgia', electricidad: 'Electricidad',
+        embalaje: 'Embalaje', acrilico: 'Acrílico', pintura: 'Pintura',
+        emplaque: 'Impresión y emplaque',
+        'impresion-emplaque': 'Impresión y emplaque',
+        'impresion-y-emplaque': 'Impresión y emplaque',
+        'cama-plana': 'Impresión POP', 'impresion-pop': 'Impresión POP'
+      };
+      const normal = n => normalizarNombre(n).replace(/[-_]+/g, ' ');
+      const semanaISO = fecha => {
+        const d = new Date(fecha + 'T00:00:00Z');
+        if (!Number.isFinite(d.getTime())) throw new Error('Fecha inválida: ' + fecha);
+        const lunes = new Date(d);
+        lunes.setUTCDate(d.getUTCDate() - (d.getUTCDay() || 7) + 1);
+        const viernes = new Date(lunes); viernes.setUTCDate(lunes.getUTCDate() + 4);
+        d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+        const anio = d.getUTCFullYear();
+        const numero = Math.ceil(((d - Date.UTC(anio, 0, 1)) / 86400000 + 1) / 7);
+        return { anio, clave: `${anio}-S${String(numero).padStart(2, '0')}`,
+          inicio: lunes.toISOString().slice(0,10), fin: viernes.toISOString().slice(0,10) };
+      };
+      const areas = new Map();
+      for (const etapa of ot?.etapas || []) {
+        const id = String(etapa.areaId || etapa.area || '').trim();
+        if (id === 'diseno-industrial') continue;
+        const nombre = equivalencias[id] || id;
+        const clave = normal(nombre);
+        if (!areas.has(clave)) areas.set(clave, {nombre, horas: 0, semanas: new Map()});
+        const area = areas.get(clave);
+        area.horas += Number(etapa.hh || 0);
+        for (const [fecha, horas] of Object.entries(etapa._dias || {})) {
+          if (!(Number(horas) > 0)) continue;
+          const semana = semanaISO(fecha);
+          const anterior = area.semanas.get(semana.clave);
+          area.semanas.set(semana.clave, {...semana, horas: (anterior?.horas || 0) + Number(horas)});
         }
       }
-
-      if (!subitem?.id) {
-        throw new Error(
-          'No se encontró el área: ' + nombreSubitem
-        );
-      }
-
-      // Guardar horas en el área existente
-
-      await mondayFetch(`
-        mutation (
-          $itemId: ID!,
-          $columnId: String!,
-          $value: String!
-        ) {
-          change_simple_column_value(
-            board_id: 18410545417,
-            item_id: $itemId,
-            column_id: $columnId,
-            value: $value
-          ) {
-            id
+      let capacidad = null;
+      const cargarCapacidad = async () => {
+        const r = await mondayFetch(`query {
+          boards(ids: [18430442603]) {
+            groups { id title }
+            columns { id settings }
+            items_page(limit: 500) { cursor items { id name group { id title } column_values { id text } } }
           }
+        }`);
+        const b = r.data.boards[0];
+        const registros = [...b.items_page.items];
+        let cursor = b.items_page.cursor;
+        while (cursor) {
+          const p = await mondayFetch(`query ($cursor: String!) {
+            next_items_page(cursor: $cursor, limit: 500) { cursor items { id name group { id title } column_values { id text } } }
+          }`, {cursor});
+          registros.push(...p.data.next_items_page.items);
+          cursor = p.data.next_items_page.cursor;
         }
-      `, {
-        itemId: String(subitem.id),
-        columnId: 'numeric_mm38bfgx',
-        value: String(horasEstimadas)
-      });
-
-      subitems.push(subitem);
-
-    } catch (error) {
-      columnErrors.push({
-        column: `Subelemento ${nombreSubitem}`,
-        columnId: 'numeric_mm38bfgx',
-        error: error.message
-      });
-    }
-  }
+        const grupo = b.groups.find(g => normal(g.title) === 'vibe | capacidad automatica');
+        if (!grupo) throw new Error('No se encontró el grupo de capacidad automática');
+        return {registros, grupo, columnas: b.columns};
+      };
+      const buscarCapacidad = async (nombre, semana) => {
+        if (!capacidad) capacidad = await cargarCapacidad();
+        const texto = (r, id) => r.column_values.find(c => c.id === id)?.text;
+        const coincidencias = capacidad.registros.filter(r =>
+          r.group.id === capacidad.grupo.id && !/demo/i.test(r.name) &&
+          normal(texto(r, 'color_mm724f5r') || '') === normal(nombre) &&
+          texto(r, 'text_mm72cp80') === semana.clave);
+        if (coincidencias.length > 1) throw new Error('Capacidad duplicada: ' + nombre + ' ' + semana.clave);
+        if (coincidencias.length) return String(coincidencias[0].id);
+        const labels = capacidad.columnas.find(c => c.id === 'color_mm724f5r')?.settings?.labels || [];
+        const etiqueta = labels.find(l => normal(l.label) === normal(nombre) && !l.is_deactivated);
+        if (!etiqueta) throw new Error('Departamento no configurado en capacidad: ' + nombre);
+        const valores = {
+          color_mm724f5r: {label: etiqueta.label}, text_mm72cp80: semana.clave,
+          numeric_mm721k9m: String(semana.anio), date_mm721ft: {date: semana.inicio},
+          date_mm72e0wb: {date: semana.fin}
+        };
+        const r = await mondayFetch(`mutation ($grupo: String!, $nombre: String!, $valores: JSON!) {
+          create_item(board_id: 18430442603, group_id: $grupo, item_name: $nombre, column_values: $valores) { id name }
+        }`, {grupo: capacidad.grupo.id, nombre: `[AUTO VIBE] ${semana.clave} | ${etiqueta.label}`, valores: JSON.stringify(valores)});
+        const nuevo = r.data.create_item;
+        capacidad.registros.push({...nuevo, group: capacidad.grupo, column_values: [
+          {id:'color_mm724f5r', text: etiqueta.label}, {id:'text_mm72cp80', text: semana.clave}
+        ]});
+        return String(nuevo.id);
+      };
+      for (const area of areas.values()) {
+        try {
+          let subitem;
+          for (let intento = 0; intento < 8; intento++) {
+            const r = await mondayFetch(`query ($parentId: ID!) {
+              items(ids: [$parentId]) { subitems { id name } }
+            }`, {parentId: String(item.id)});
+            const encontrados = (r.data.items[0]?.subitems || []).filter(s => normal(s.name) === normal(area.nombre));
+            if (encontrados.length > 1) throw new Error('Área duplicada: ' + area.nombre);
+            subitem = encontrados[0];
+            if (subitem) break;
+            if (intento < 7) await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+          if (!subitem) throw new Error('No se encontró el área: ' + area.nombre);
+          await mondayFetch(`mutation ($id: ID!, $valor: String!) {
+            change_simple_column_value(board_id: 18410545417, item_id: $id, column_id: "numeric_mm38bfgx", value: $valor) { id }
+          }`, {id: String(subitem.id), valor: String(area.horas)});
+          subitems.push(subitem);
+          if (ot.pendienteProgramacion || area.horas <= 0) continue;
+          if (!area.semanas.size) throw new Error('Faltan fechas programadas para ' + area.nombre);
+          // No vincular varias semanas hasta verificar que Monday no duplique las HH.
+          if (area.semanas.size > 1) throw new Error('Asignación multisemana pendiente de validar carga: ' + area.nombre);
+          const ids = [];
+          for (const semana of area.semanas.values()) ids.push(await buscarCapacidad(area.nombre, semana));
+          await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
+            change_column_value(board_id: 18410545417, item_id: $id, column_id: "board_relation_mm72nwen", value: $valor) { id }
+          }`, {id: String(subitem.id), valor: JSON.stringify({item_ids: ids.map(Number)})});
+        } catch (error) {
+          columnErrors.push({column: 'Subelemento / capacidad ' + area.nombre, error: error.message});
+        }
       }
 
       return res.status(200).json({

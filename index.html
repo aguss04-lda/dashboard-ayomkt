@@ -4631,6 +4631,8 @@ async function guardarOT() {
     obj.historial = [{ estado: estadoNuevo, fecha: fi }];
 
     try {
+      programar(obj);
+
       const mondayItem = await crearItemEnMonday(obj);
       obj.mondayItemId = mondayItem?.id || null;
     } catch (error) {
