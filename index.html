@@ -1545,15 +1545,16 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
    MÓDULO 1 · MODELO Y DATOS BASE
    ============================================================ */
 const AREAS=[
-  {id:'madera',nombre:'Madera',personas:7,horasSemanales:239.4},
-  {id:'electricidad',nombre:'Electricidad',personas:3,horasSemanales:99.75},
-  {id:'soldadura',nombre:'Soldadura',personas:3,horasSemanales:79.8},
-  {id:'acrilico',nombre:'Acrílico',personas:1,horasSemanales:39},
-  {id:'laser',nombre:'Láser',personas:1,horasSemanales:39},
-  {id:'cama-plana',nombre:'Imp. Cama Plana',personas:2,horasSemanales:79.8},
-  {id:'diseno-industrial',nombre:'Diseño Industrial',personas:3,horasSemanales:109.7},
-  {id:'pintura',nombre:'Pintura',personas:2,horasSemanales:79.8},
-  {id:'emplaque',nombre:'Emplaque / Impresión Gráfica',personas:3,horasSemanales:119.7}
+  {id:'madera',nombre:'MADERA',personas:7,horasSemanales:239.4},
+  {id:'laser',nombre:'LÁSER',personas:1,horasSemanales:39},
+  {id:'soldadura',nombre:'METALURGÍA',personas:3,horasSemanales:79.8},
+  {id:'electricidad',nombre:'ELECTRICIDAD',personas:3,horasSemanales:99.75},
+  {id:'embalaje',nombre:'EMBALAJE',personas:0,horasSemanales:0},
+  {id:'acrilico',nombre:'ACRÍLICO',personas:1,horasSemanales:39},
+  {id:'pintura',nombre:'PINTURA',personas:2,horasSemanales:79.8},
+  {id:'emplaque',nombre:'IMPRESIÓN Y EMPLAQUE',personas:3,horasSemanales:119.7},
+  {id:'cama-plana',nombre:'IMPRESIÓN POP',personas:2,horasSemanales:79.8},
+  {id:'diseno-industrial',nombre:'Diseño Industrial',personas:3,horasSemanales:109.7}
 ];
 const AREA_IDS=AREAS.map(a=>a.id);
 const areaColor=id=>getComputedStyle(document.documentElement).getPropertyValue('--'+id).trim()||'#888';

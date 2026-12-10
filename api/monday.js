@@ -234,90 +234,109 @@ export default async function handler(req, res) {
           .replace(/[\u0300-\u036f]/g, '');
 
       if (Array.isArray(ot?.etapas)) {
-        for (const etapa of ot.etapas) {
-          const nombreSubitem = String(
-            etapa.areaId || etapa.area || 'Etapa'
-          ).trim();
+  for (const etapa of ot.etapas) {
 
-          const horasEstimadas = Number(etapa.hh || 0);
+    // Equivalencias entre Nicole y Monday
+    const equivalenciasAreas = {
+      'madera': 'MADERA',
+      'laser': 'LÁSER',
+      'soldadura': 'METALURGÍA',
+      'electricidad': 'ELECTRICIDAD',
+      'embalaje': 'EMBALAJE',
+      'acrilico': 'ACRÍLICO',
+      'pintura': 'PINTURA',
+      'emplaque': 'IMPRESIÓN Y EMPLAQUE',
+      'cama-plana': 'IMPRESIÓN POP'
+    };
 
-          try {
-            let subitem = null;
+    const areaId = String(
+      etapa.areaId || etapa.area || ''
+    ).trim();
 
-            // Esperar los subelementos automáticos de Monday
+    // Diseño Industrial no existe en Monday
+    if (areaId === 'diseno-industrial') continue;
 
-            for (let intento = 0; intento < 8; intento++) {
-              const resultado = await mondayFetch(`
-                query ($parentId: ID!) {
-                  items(ids: [$parentId]) {
-                    subitems {
-                      id
-                      name
-                    }
-                  }
-                }
-              `, {
-                parentId: String(item.id)
-              });
+    const nombreSubitem = equivalenciasAreas[areaId] || areaId;
 
-              const existentes =
-                resultado.data?.items?.[0]?.subitems || [];
+    const horasEstimadas = Number(etapa.hh || 0);
 
-              subitem = existentes.find(s =>
-                normalizarNombre(s.name) ===
-                normalizarNombre(nombreSubitem)
-              );
+    try {
+      let subitem = null;
 
-              if (subitem) {
-                break;
-              }
+      // Esperar los subelementos automáticos de Monday
 
-              if (intento < 7) {
-                await new Promise(resolve =>
-                  setTimeout(resolve, 1000)
-                );
+      for (let intento = 0; intento < 8; intento++) {
+        const resultado = await mondayFetch(`
+          query ($parentId: ID!) {
+            items(ids: [$parentId]) {
+              subitems {
+                id
+                name
               }
             }
+          }
+        `, {
+          parentId: String(item.id)
+        });
 
-            if (!subitem?.id) {
-              throw new Error(
-                'No se encontró el área: ' + nombreSubitem
-              );
-            }
+        const existentes =
+          resultado.data?.items?.[0]?.subitems || [];
 
-            // Guardar horas en el área existente
+        subitem = existentes.find(s =>
+          normalizarNombre(s.name) ===
+          normalizarNombre(nombreSubitem)
+        );
 
-            await mondayFetch(`
-              mutation (
-                $itemId: ID!,
-                $columnId: String!,
-                $value: String!
-              ) {
-                change_simple_column_value(
-                  board_id: 18410545417,
-                  item_id: $itemId,
-                  column_id: $columnId,
-                  value: $value
-                ) {
-                  id
-                }
-              }
-            `, {
-              itemId: String(subitem.id),
-              columnId: 'numeric_mm38bfgx',
-              value: String(horasEstimadas)
-            });
+        if (subitem) {
+          break;
+        }
 
-            subitems.push(subitem);
+        if (intento < 7) {
+          await new Promise(resolve =>
+            setTimeout(resolve, 1000)
+          );
+        }
+      }
 
-          } catch (error) {
-            columnErrors.push({
-              column: `Subelemento ${nombreSubitem}`,
-              columnId: 'numeric_mm38bfgx',
-              error: error.message
-            });
+      if (!subitem?.id) {
+        throw new Error(
+          'No se encontró el área: ' + nombreSubitem
+        );
+      }
+
+      // Guardar horas en el área existente
+
+      await mondayFetch(`
+        mutation (
+          $itemId: ID!,
+          $columnId: String!,
+          $value: String!
+        ) {
+          change_simple_column_value(
+            board_id: 18410545417,
+            item_id: $itemId,
+            column_id: $columnId,
+            value: $value
+          ) {
+            id
           }
         }
+      `, {
+        itemId: String(subitem.id),
+        columnId: 'numeric_mm38bfgx',
+        value: String(horasEstimadas)
+      });
+
+      subitems.push(subitem);
+
+    } catch (error) {
+      columnErrors.push({
+        column: `Subelemento ${nombreSubitem}`,
+        columnId: 'numeric_mm38bfgx',
+        error: error.message
+      });
+    }
+  }
       }
 
       return res.status(200).json({
