@@ -4556,13 +4556,13 @@ function editarOT(id){
   renderStageEditor(); show('modalOT');
 }
 
-async function crearItemEnMonday(nombreOT) {
+async function crearItemEnMonday(ot) {
   const response = await fetch('/api/monday', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action: 'create',
-      name: nombreOT
+      ot: ot
     })
   });
 
@@ -4619,19 +4619,20 @@ async function guardarOT() {
     if(!ultimo||ultimo.estado!==estadoNuevo) obj.historial.push({estado:estadoNuevo,fecha:fISO(new Date())});
     OTS[i]=obj;
   }
-  else{
-  obj.id=Math.max(0,...OTS.map(o=>o.id))+1;
-  obj.historial=[{estado:estadoNuevo,fecha:fi}];
+    else {
+    obj.id = Math.max(0, ...OTS.map(o => o.id)) + 1;
+    obj.historial = [{ estado: estadoNuevo, fecha: fi }];
 
-  try{
-    await crearItemEnMonday(obj.ot);
-  }catch(error){
-    alert(`No se pudo crear la OT en Monday: ${error.message}`);
-    return;
+    try {
+      const mondayItem = await crearItemEnMonday(obj);
+      obj.mondayItemId = mondayItem?.id || null;
+    } catch (error) {
+      alert(`No se pudo crear la OT en Monday: ${error.message}`);
+      return;
+    }
+
+    OTS.push(obj);
   }
-
-  OTS.push(obj);
-}
   guardar(); cerrar('modalOT'); render();
 }
 function eliminarOT(id){if(!confirm('¿Eliminar esta OT?'))return;OTS=OTS.filter(o=>o.id!==id);guardar();render();}
