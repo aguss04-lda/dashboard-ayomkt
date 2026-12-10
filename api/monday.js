@@ -39,7 +39,12 @@ export default async function handler(req, res) {
           boards(ids: [18410545415]) {
             id
             name
-            columns { id title type }
+            columns {
+                id
+                title
+                type
+                settings
+            }
           }
         }
       `);
@@ -196,17 +201,22 @@ export default async function handler(req, res) {
     }
   }
 
-  const query = `
-    query {
-      boards(ids: [18410545415]) {
-        name
-        columns { id title type }
-        items_page(limit: 500) {
-          items { id name column_values { id text value type } }
-        }
+const query = `
+  query {
+    boards(ids: [18410545415]) {
+      name
+      columns {
+        id
+        title
+        type
+        settings
+      }
+      items_page(limit: 500) {
+        items { id name column_values { id text value type } }
       }
     }
-  `;
+  }
+`;
 
   try {
     const data = await mondayFetch(query);
