@@ -2154,10 +2154,25 @@ function fechaTerminoAjustada(ot){
   return total>0?addHabiles(base,total):base;
 }
 // OT realmente atrasada por PRODUCCIÓN (no cuenta si está detenida esperando algo externo)
-function estaAtrasadaReal(ot){
-  if(!activa(ot)||esDetenida(ot)) return false;
-  if(ot.estado==='Atrasado') return true;
-  return fechaTerminoAjustada(ot)<d0(new Date());
+function estaAtrasadaReal(ot) {
+  if (!ot) return false;
+
+  // Nunca contar órdenes terminadas como atrasadas.
+  if (estCat(ot.estado) === 'fin' ||
+      ['Terminado', 'Listo'].includes(String(ot.estado || '').trim())) {
+    return false;
+  }
+
+  if (!activa(ot) || esDetenida(ot)) return false;
+  if (ot.estado === 'Atrasado') return true;
+
+  const fechaTermino = fechaTerminoAjustada(ot);
+  if (!(fechaTermino instanceof Date) ||
+      !Number.isFinite(fechaTermino.getTime())) {
+    return false;
+  }
+
+  return fechaTermino < d0(new Date());
 }
 // OT crítica: atrasada en producción, vencida, por vencer (≤3d, contando fecha ajustada) o prioridad Alta activa.
 // Las OT detenidas (en espera) NO se marcan críticas por fecha; se gestionan aparte (ver esDetenida).
