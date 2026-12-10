@@ -5663,30 +5663,31 @@ async function inyectarDatosMonday() {
         };
 
         const formatearFecha = valor => {
-            if (!valor) return '';
+    if (!valor) return '';
 
-            const texto = String(valor).trim();
+    const texto = String(valor).trim();
 
-            const iso = texto.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-            if (iso) {
-                const [, anio, mes, dia] = iso;
-                return `${dia.padStart(2, '0')}/${mes.padStart(2, '0')}/${anio}`;
-            }
+    const iso = texto.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (iso) {
+        const [, anio, mes, dia] = iso;
+        return `${anio}-${mes.padStart(2, '0')}-${dia.padStart(2, '0')}`;
+    }
 
-            const diaMesAnio = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-            if (diaMesAnio) {
-                const [, dia, mes, anio] = diaMesAnio;
-                return `${dia.padStart(2, '0')}/${mes.padStart(2, '0')}/${anio}`;
-            }
+    const latino = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (latino) {
+        const [, dia, mes, anio] = latino;
+        return `${anio}-${mes.padStart(2, '0')}-${dia.padStart(2, '0')}`;
+    }
 
-            return '';
-        };
+    return '';
+};
 
         const obtenerRangoFechas = item => {
             const idsPosibles = [
-                'lookup_mm7yhwdv',
-                'lookup_mm38kccd',
-                'date_mm2vmrax'
+              'timerange_mm2vm9av',
+              'date_mm2vmrax',
+              'lookup_mm7yhwdv',
+              'lookup_mm38kccd'
             ];
 
             for (const id of idsPosibles) {
