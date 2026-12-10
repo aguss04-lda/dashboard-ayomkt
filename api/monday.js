@@ -25,12 +25,6 @@ export default async function handler(req, res) {
     return data;
   };
 
-  const normalize = value => String(value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
-
   const { action, name, ot } = req.body || {};
 
   if (action === 'create') {
@@ -55,10 +49,7 @@ export default async function handler(req, res) {
         return res.status(404).json({ error: 'No se encontró el tablero 18410545415' });
       }
 
-      const findColumn = (...terms) => board.columns.find(column => {
-        const title = normalize(column.title);
-        return terms.some(term => title.includes(normalize(term)));
-      });
+      const columnMap = new Map((board.columns || []).map(column => [column.id, column]));
 
       const createResult = await mondayFetch(`
         mutation ($name: String!) {
@@ -75,55 +66,57 @@ export default async function handler(req, res) {
       }
 
       const updates = [];
-      const addTextUpdate = (column, value) => {
-        if (!column || value == null || value === '') return;
-        updates.push({ column, value: JSON.stringify({ text: String(value) }) });
-      };
-      const addDateUpdate = (column, value) => {
-        if (!column || !value) return;
-        const date = String(value).slice(0, 10);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-        updates.push({ column, value: JSON.stringify({ date }) });
-      };
-      const addStatusUpdate = (column, value) => {
-        if (!column || value == null || value === '') return;
-        updates.push({ column, value: JSON.stringify({ label: String(value) }) });
-      };
-      const addNumberUpdate = (column, value) => {
-        if (!column || value == null || value === '') return;
-        updates.push({ column, value: JSON.stringify({ number: String(value) }) });
-      };
 
-      const colIngreso = findColumn('fecha ingreso ot', 'fecha de ingreso', 'fecha ingreso');
-      const colEstado = findColumn('estado');
-      const colDuracion = findColumn('duracion planificacion', 'duración planificación', 'duracion planificada', 'duración planificada');
-      const colCliente = findColumn('cliente');
-      const colTipo = findColumn('tipo elemento', 'tipo de elemento', 'tipo entrega');
-
-      addDateUpdate(colIngreso, ot?.fechaIngreso);
-      addStatusUpdate(colEstado, ot?.estado);
-
-      let horas = ot?.horas;
-      if (horas == null && Array.isArray(ot?.etapas)) {
-        horas = ot.etapas.reduce((sum, etapa) => sum + Number(etapa.hh || 0), 0);
-      }
-      if (horas == null && ot?.areas && typeof ot.areas === 'object') {
-        horas = Object.values(ot.areas).reduce((sum, value) => sum + Number(value || 0), 0);
-      }
-      if (colDuracion && colDuracion.type === 'numbers') {
-        addNumberUpdate(colDuracion, horas);
-      } else {
-        addTextUpdate(colDuracion, horas == null ? '' : `${horas}h`);
+      // Fecha ingreso OT
+      const fechaIngreso = ot?.fechaIngresoOT || ot?.fechaIngreso || ot?.fecha_ingreso_ot;
+      if (fechaIngreso) {
+        const date = String(fechaIngreso).slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          updates.push({
+            columnId: 'date_mm2vmrax',
+            columnName: 'Fecha ingreso OT',
+            value: JSON.stringify({ date })
+          });
+        }
       }
 
-      addTextUpdate(colCliente, ot?.cliente);
-      addStatusUpdate(colTipo, ot?.tipoEntrega || ot?.tipoElemento);
+      // Estado
+      const estado = ot?.estado || 'Pendiente';
+      updates.push({
+        columnId: 'color_mm2v118c',
+        columnName: 'Estado',
+        value: JSON.stringify({ label: String(estado) })
+      });
+
+      // Duración Planificación
+      let duracion = ot?.duracionPlanificacion ?? ot?.duracion ?? ot?.horas;
+      if (duracion == null && Array.isArray(ot?.etapas)) {
+        duracion = ot.etapas.reduce((sum, etapa) => sum + Number(etapa.hh || 0), 0);
+      }
+      if (duracion == null && ot?.areas && typeof ot.areas === 'object') {
+        duracion = Object.values(ot.areas).reduce((sum, value) => sum + Number(value || 0), 0);
+      }
+      if (duracion != null && duracion !== '') {
+        updates.push({
+          columnId: 'duraci_n',
+          columnName: 'Duración Planificación',
+          value: String(duracion).replace(/[^0-9.,-]/g, '').replace(',', '.')
+        });
+      }
 
       const updatedColumns = [];
+      const columnErrors = [];
+
       for (const update of updates) {
+        const column = columnMap.get(update.columnId);
+        if (!column) {
+          columnErrors.push({ column: update.columnName, columnId: update.columnId, error: 'Columna no encontrada en el tablero' });
+          continue;
+        }
+
         try {
           await mondayFetch(`
-            mutation ($itemId: ID!, $columnId: String!, $value: JSON!) {
+            mutation ($itemId: ID!, $columnId: String!, $value: String!) {
               change_simple_column_value(
                 board_id: 18410545415,
                 item_id: $itemId,
@@ -133,14 +126,25 @@ export default async function handler(req, res) {
             }
           `, {
             itemId: String(item.id),
-            columnId: update.column.id,
+            columnId: update.columnId,
             value: update.value
           });
-          updatedColumns.push(update.column.title);
+          updatedColumns.push(update.columnName);
         } catch (error) {
-          // Continúa con las demás columnas; el error individual no bloquea la OT.
+          columnErrors.push({
+            column: update.columnName,
+            columnId: update.columnId,
+            error: error.message
+          });
         }
       }
+
+      // Cliente and Tipo Elemento are lookup/mirror columns.
+      // They cannot be written directly. They must be filled through the source board/data or connection column.
+      const lookupColumns = {
+        cliente: 'lookup_mm2v7fh9',
+        tipoElemento: 'lookup_mm2v87ck'
+      };
 
       const subitems = [];
       if (Array.isArray(ot?.etapas)) {
@@ -175,6 +179,9 @@ export default async function handler(req, res) {
         item,
         subitems,
         updatedColumns,
+        columnErrors,
+        lookupColumns,
+        lookupNote: 'Cliente and Tipo Elemento are lookup/mirror columns and cannot be updated directly; update their source board or connected board.',
         board: board.name
       });
     } catch (error) {
@@ -198,6 +205,7 @@ export default async function handler(req, res) {
     const data = await mondayFetch(query);
     const board = data.data?.boards?.[0];
     if (!board) return res.status(404).json({ error: 'No se encontró el tablero' });
+
     return res.status(200).json({
       board: board.name,
       columns: board.columns,
