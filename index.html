@@ -4562,7 +4562,8 @@ async function crearItemEnMonday(ot) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action: 'create',
-      name: ot.ot
+      name: ot.ot,
+      ot
     })
   });
 
