@@ -4573,6 +4573,11 @@ async function crearItemEnMonday(ot) {
     throw new Error(data.error || 'Monday no pudo crear la OT');
   }
 
+  if (data.columnErrors?.length) {
+    console.error('Errores al guardar columnas en Monday:', data.columnErrors);
+  }
+
+  console.log('Respuesta de Monday:', data);
   return data.item;
 }
 
