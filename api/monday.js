@@ -79,7 +79,7 @@ export default async function handler(req, res) {
           updates.push({
             columnId: 'date_mm2vmrax',
             columnName: 'Fecha ingreso OT',
-            value: JSON.stringify({ date })
+            value: date
           });
         }
       }
@@ -88,7 +88,7 @@ export default async function handler(req, res) {
       updates.push({
         columnId: 'color_mm2v118c',
         columnName: 'Estado',
-        value: JSON.stringify({ label: String(estado) })
+        value: String(estado)
       });
 
       let duracion = ot?.duracionPlanificacion ?? ot?.duracion ?? ot?.horas;
@@ -162,7 +162,7 @@ export default async function handler(req, res) {
             await mondayFetch(`
               mutation ($itemId: ID!, $columnId: String!, $value: String!) {
                 change_simple_column_value(
-                  board_id: 18410545415,
+                  board_id: 18410545417,
                   item_id: $itemId,
                   column_id: $columnId,
                   value: $value
