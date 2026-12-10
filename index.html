@@ -5759,7 +5759,14 @@ async function inyectarDatosMonday() {
         const otsTransformadas = items.map(item => {
             const fechas = obtenerRangoFechas(item);
             const nombre = item.name || '';
+            const estadoMonday =
+                getColText(item, 'color_mm2v118c')?.trim() || 'Pendiente';
 
+            const estadosMonday = {
+                'Listo': 'Terminado',
+                'En curso': 'En proceso',
+                'Detenido': 'Detenido'
+            };
             return {
                 id: item.id || '',
                 ot: nombre,
