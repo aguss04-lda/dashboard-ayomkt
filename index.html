@@ -5782,9 +5782,8 @@ async function inyectarDatosMonday() {
                 fechaTermino: fechas.termino,
                 
                 // Otros datos
-                prioridad: getCol('lookup_mm38aez3') || 'Media', 
-                cliente: getCol('lookup_mm2v7fh9') || 'Sin cliente', 
-                responsable: getCol('multiple_person_mm2vedyh') || '',
+                prioridad: getColText(item, 'lookup_mm38aez3') || 'Media',
+                responsable: getColText(item, 'multiple_person_mm2vedyh') || '', 
                 
                 // Arreglos mínimos para que no falle
                 etapas: [], 
