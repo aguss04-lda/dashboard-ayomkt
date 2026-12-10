@@ -92,6 +92,7 @@ export default async function handler(req, res) {
       if (colHoras && ot?.horas != null) valores[colHoras.id] = { number: String(ot.horas) };
       if (colNotas && ot?.notas) valores[colNotas.id] = { text: String(ot.notas) };
       if (colMateriales && ot?.materiales) valores[colMateriales.id] = { text: String(ot.materiales) };
+      if (colComercial && ot?.comercial) valores[colComercial.id] = { text: String(ot.comercial) };
       if (colPendiente) valores[colPendiente.id] = { checked: Boolean(ot?.pendienteProgramacion) };
 
       if (colArea && ot?.areas) {
@@ -122,14 +123,13 @@ export default async function handler(req, res) {
         }
       `, {
         name: nombreOT,
-        columnValues: JSON.stringify(columnValues)
+        columnValues
       });
 
       try {
         const result = await mutationCrear(valores);
         item = result.data?.create_item;
       } catch (error) {
-        // Reintenta sin columnas tipo status/prioridad si el nombre de una etiqueta no existe.
         const valoresCompatibles = { ...valores };
         if (colEstado) delete valoresCompatibles[colEstado.id];
         if (colPrioridad) delete valoresCompatibles[colPrioridad.id];
@@ -178,9 +178,7 @@ export default async function handler(req, res) {
             if (subitemData.data?.create_subitem) {
               subitems.push(subitemData.data.create_subitem);
             }
-          } catch (_) {
-            // Una etapa individual no impide guardar la OT principal.
-          }
+          } catch (_) {}
         }
       }
 
@@ -191,13 +189,10 @@ export default async function handler(req, res) {
         board: board.name
       });
     } catch (error) {
-      return res.status(500).json({
-        error: error.message || 'Error interno del backend'
-      });
+      return res.status(500).json({ error: error.message || 'Error interno del backend' });
     }
   }
 
-  // Consulta de diagnóstico / compatibilidad
   const query = `
     query {
       boards(ids: [18410545415]) {
