@@ -5771,7 +5771,7 @@ async function inyectarDatosMonday() {
                 id: item.id || '',
                 ot: nombre,
 
-                estado: getColText(item, 'color_mm2v118c') || 'Pendiente',
+                estado: estadosMonday[estadoMonday] || estadoMonday,
                 cliente: getColText(item, 'lookup_mm2v7fh9') || 'Sin cliente',
                 proyecto:
                     getColText(item, 'lookup_mm2v87ck') ||
