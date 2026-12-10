@@ -123,7 +123,8 @@ export default async function handler(req, res) {
         }
       `, {
         name: nombreOT,
-        columnValues
+        // El scalar JSON de Monday requiere el objeto serializado como string.
+        columnValues: JSON.stringify(columnValues)
       });
 
       try {
@@ -162,10 +163,7 @@ export default async function handler(req, res) {
           try {
             const subitemData = await mondayFetch(`
               mutation ($parentId: ID!, $itemName: String!) {
-                create_subitem(
-                  parent_item_id: $parentId,
-                  item_name: $itemName
-                ) {
+                create_subitem(parent_item_id: $parentId, item_name: $itemName) {
                   id
                   name
                 }
@@ -182,12 +180,7 @@ export default async function handler(req, res) {
         }
       }
 
-      return res.status(200).json({
-        item,
-        subitems,
-        datosEnviados,
-        board: board.name
-      });
+      return res.status(200).json({ item, subitems, datosEnviados, board: board.name });
     } catch (error) {
       return res.status(500).json({ error: error.message || 'Error interno del backend' });
     }
