@@ -35,6 +35,49 @@ export default async function handler(req, res) {
   };
 
   const { action, name, ot } = req.body || {};
+  if (action === 'capacidad') {
+  try {
+    const resultado = await mondayFetch(`
+      query {
+        boards(ids: [18430442603]) {
+          id
+          name
+          groups {
+            id
+            title
+          }
+          columns {
+            id
+            title
+            type
+          }
+          items_page(limit: 500) {
+            items {
+              id
+              name
+              group {
+                id
+                title
+              }
+              column_values {
+                id
+                text
+                value
+              }
+            }
+          }
+        }
+      }
+    `);
+
+    return res.status(200).json(resultado.data.boards[0]);
+
+  } catch (error) {
+    return res.status(500).json({
+      error: error.message
+    });
+  }
+}
 
   if (action === 'create') {
     const itemName = String(ot?.ot || name || '').trim();
