@@ -4585,7 +4585,7 @@ async function guardarOT() {
   const ot=document.getElementById('oOT').value.trim(), cliente=document.getElementById('oCliente').value.trim(), proyecto=document.getElementById('oProyecto').value.trim();
   if(!ot||!cliente||!proyecto){alert('Completa N° OT, Cliente y Proyecto');return;}
   if(!stageDraft.length){alert('Agrega al menos una etapa (o usa Autogenerar).');return;}
-  // Evita duplicar el mismo N° de OT (comparación sin mayúsculas/espacios extra), salvo que
+  // Evita duplicar el mismo Nro d OT (comparación sin mayúsculas/espacios extra), salvo que
   // sea la misma OT que se está editando.
   const otNorm=ot.toLowerCase();
   const yaExiste=OTS.some(o=>o.id!==editId&&(o.ot||'').trim().toLowerCase()===otNorm);
