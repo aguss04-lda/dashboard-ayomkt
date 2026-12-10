@@ -4555,7 +4555,27 @@ function editarOT(id){
   document.getElementById('oHistorial').innerHTML=renderHistorialOT(ot);
   renderStageEditor(); show('modalOT');
 }
-function guardarOT(){
+
+async function crearItemEnMonday(nombreOT) {
+  const response = await fetch('/api/monday', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'create',
+      name: nombreOT
+    })
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || 'Monday no pudo crear la OT');
+  }
+
+  return data.item;
+}
+
+async function guardarOT() {
   const ot=document.getElementById('oOT').value.trim(), cliente=document.getElementById('oCliente').value.trim(), proyecto=document.getElementById('oProyecto').value.trim();
   if(!ot||!cliente||!proyecto){alert('Completa N° OT, Cliente y Proyecto');return;}
   if(!stageDraft.length){alert('Agrega al menos una etapa (o usa Autogenerar).');return;}
@@ -4599,7 +4619,19 @@ function guardarOT(){
     if(!ultimo||ultimo.estado!==estadoNuevo) obj.historial.push({estado:estadoNuevo,fecha:fISO(new Date())});
     OTS[i]=obj;
   }
-  else{obj.id=Math.max(0,...OTS.map(o=>o.id))+1;obj.historial=[{estado:estadoNuevo,fecha:fi}];OTS.push(obj);}
+  else{
+  obj.id=Math.max(0,...OTS.map(o=>o.id))+1;
+  obj.historial=[{estado:estadoNuevo,fecha:fi}];
+
+  try{
+    await crearItemEnMonday(obj.ot);
+  }catch(error){
+    alert(`No se pudo crear la OT en Monday: ${error.message}`);
+    return;
+  }
+
+  OTS.push(obj);
+}
   guardar(); cerrar('modalOT'); render();
 }
 function eliminarOT(id){if(!confirm('¿Eliminar esta OT?'))return;OTS=OTS.filter(o=>o.id!==id);guardar();render();}

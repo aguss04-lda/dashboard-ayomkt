@@ -11,6 +11,58 @@ export default async function handler(req, res) {
         });
     }
 
+        const { action, name } = req.body || {};
+
+    if (action === 'create') {
+        if (!name || typeof name !== 'string') {
+            return res.status(400).json({ error: 'Falta el nombre de la OT' });
+        }
+
+        const mutation = `
+            mutation ($name: String!) {
+                create_item(
+                    board_id: 18410545415,
+                    item_name: $name
+                ) {
+                    id
+                    name
+                }
+            }
+        `;
+
+        try {
+            const response = await fetch('https://api.monday.com/v2', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': token
+                },
+                body: JSON.stringify({
+                    query: mutation,
+                    variables: { name }
+                })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || data.errors) {
+                return res.status(502).json({
+                    error: data.errors
+                        ? JSON.stringify(data.errors)
+                        : 'Monday rechazó la creación'
+                });
+            }
+
+            return res.status(200).json({
+                item: data.data?.create_item
+            });
+        } catch (error) {
+            return res.status(500).json({
+                error: error.message || 'Error interno del backend'
+            });
+        }
+    }
+
     const query = `
         query {
             boards(ids: 18410545415) {
