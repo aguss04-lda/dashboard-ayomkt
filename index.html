@@ -2157,23 +2157,12 @@ function fechaTerminoAjustada(ot){
 function estaAtrasadaReal(ot) {
   if (!ot) return false;
 
-  // Nunca contar órdenes terminadas como atrasadas.
-  if (estCat(ot.estado) === 'fin' ||
-      ['Terminado', 'Listo'].includes(String(ot.estado || '').trim())) {
-    return false;
-  }
+  if (estCat(ot.estado) === 'fin') return false;
 
-  if (!activa(ot) || esDetenida(ot)) return false;
-  if (ot.estado === 'Atrasado') return true;
-
-  const fechaTermino = fechaTerminoAjustada(ot);
-  if (!(fechaTermino instanceof Date) ||
-      !Number.isFinite(fechaTermino.getTime())) {
-    return false;
-  }
-
-  return fechaTermino < d0(new Date());
+  // Únicamente las órdenes normalizadas como Detenido cuentan.
+  return String(ot.estado || '').trim() === 'Detenido';
 }
+
 // OT crítica: atrasada en producción, vencida, por vencer (≤3d, contando fecha ajustada) o prioridad Alta activa.
 // Las OT detenidas (en espera) NO se marcan críticas por fecha; se gestionan aparte (ver esDetenida).
 function esCritica(ot){
