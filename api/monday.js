@@ -67,7 +67,6 @@ export default async function handler(req, res) {
 
       const updates = [];
 
-      // Fecha ingreso OT
       const fechaIngreso = ot?.fechaIngresoOT || ot?.fechaIngreso || ot?.fecha_ingreso_ot;
       if (fechaIngreso) {
         const date = String(fechaIngreso).slice(0, 10);
@@ -80,7 +79,6 @@ export default async function handler(req, res) {
         }
       }
 
-      // Estado
       const estado = ot?.estado || 'Pendiente';
       updates.push({
         columnId: 'color_mm2v118c',
@@ -88,7 +86,6 @@ export default async function handler(req, res) {
         value: JSON.stringify({ label: String(estado) })
       });
 
-      // Duración Planificación
       let duracion = ot?.duracionPlanificacion ?? ot?.duracion ?? ot?.horas;
       if (duracion == null && Array.isArray(ot?.etapas)) {
         duracion = ot.etapas.reduce((sum, etapa) => sum + Number(etapa.hh || 0), 0);
@@ -131,30 +128,15 @@ export default async function handler(req, res) {
           });
           updatedColumns.push(update.columnName);
         } catch (error) {
-          columnErrors.push({
-            column: update.columnName,
-            columnId: update.columnId,
-            error: error.message
-          });
+          columnErrors.push({ column: update.columnName, columnId: update.columnId, error: error.message });
         }
       }
-
-      // Cliente and Tipo Elemento are lookup/mirror columns.
-      // They cannot be written directly. They must be filled through the source board/data or connection column.
-      const lookupColumns = {
-        cliente: 'lookup_mm2v7fh9',
-        tipoElemento: 'lookup_mm2v87ck'
-      };
 
       const subitems = [];
       if (Array.isArray(ot?.etapas)) {
         for (const etapa of ot.etapas) {
-          const nameSubitem = [
-            etapa.areaId || etapa.area || 'Etapa',
-            `${etapa.hh || 0}h`,
-            etapa.estado || 'Pendiente',
-            etapa.responsable ? `Responsable: ${etapa.responsable}` : ''
-          ].filter(Boolean).join(' · ');
+          const nombreSubitem = String(etapa.areaId || etapa.area || 'Etapa').trim();
+          const horasEstimadas = Number(etapa.hh || 0);
 
           try {
             const subitemResult = await mondayFetch(`
@@ -166,12 +148,35 @@ export default async function handler(req, res) {
               }
             `, {
               parentId: String(item.id),
-              itemName: nameSubitem
+              itemName: nombreSubitem
             });
-            if (subitemResult.data?.create_subitem) {
-              subitems.push(subitemResult.data.create_subitem);
-            }
-          } catch (_) {}
+
+            const subitem = subitemResult.data?.create_subitem;
+            if (!subitem?.id) continue;
+
+            await mondayFetch(`
+              mutation ($itemId: ID!, $columnId: String!, $value: String!) {
+                change_simple_column_value(
+                  board_id: 18410545415,
+                  item_id: $itemId,
+                  column_id: $columnId,
+                  value: $value
+                ) { id }
+              }
+            `, {
+              itemId: String(subitem.id),
+              columnId: 'numeric_mm38bfgx',
+              value: String(horasEstimadas)
+            });
+
+            subitems.push(subitem);
+          } catch (error) {
+            columnErrors.push({
+              column: `Subelemento ${nombreSubitem}`,
+              columnId: 'numeric_mm38bfgx',
+              error: error.message
+            });
+          }
         }
       }
 
@@ -180,9 +185,11 @@ export default async function handler(req, res) {
         subitems,
         updatedColumns,
         columnErrors,
-        lookupColumns,
-        lookupNote: 'Cliente and Tipo Elemento are lookup/mirror columns and cannot be updated directly; update their source board or connected board.',
-        board: board.name
+        board: board.name,
+        lookupColumns: {
+          cliente: 'lookup_mm2v7fh9',
+          tipoElemento: 'lookup_mm2v87ck'
+        }
       });
     } catch (error) {
       return res.status(500).json({ error: error.message || 'Error interno del backend' });
