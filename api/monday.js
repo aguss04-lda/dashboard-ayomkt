@@ -481,7 +481,7 @@ export default async function handler(req, res) {
             if (editing) {
               await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
                 change_column_value(board_id: 18410545417, item_id: $id, column_id: "timerange_mm4115x2", value: $valor) { id }
-              }`, {id:String(subitem.id), valor:JSON.stringify({})});
+              }`, {id:String(subitem.id), valor:JSON.stringify(null)});
               await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
                 change_column_value(board_id: 18410545417, item_id: $id, column_id: "board_relation_mm72nwen", value: $valor) { id }
               }`, {id:String(subitem.id), valor:JSON.stringify({item_ids:[]})});
