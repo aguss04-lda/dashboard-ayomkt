@@ -378,7 +378,9 @@ const estado = ot.pendienteProgramacion
       };
       const normal = n =>
         normalizarNombre(n)
+          .replace(/[\u200B-\u200D\uFEFF]/g, '')
           .replace(/[-_]+/g, ' ')
+          .replace(/\s+/g, ' ').trim()
           .replace(/impresion y empaque/g, 'impresion y emplaque');
       const semanaISO = fecha => {
         const d = new Date(fecha + 'T00:00:00Z');
@@ -490,16 +492,24 @@ const estado = ot.pendienteProgramacion
         ? cargarCapacidad().then(datos => ({datos}), error => ({error}))
         : Promise.resolve({});
 
-      // Consultar todas las áreas juntas; esperar la automatización solo al crear.
+      // Esperar solamente las áreas necesarias; nunca crear subitems duplicados.
+      const inicioEspera = Date.now();
       let existentes = [];
-      for (let intento = 0; intento < (editing ? 1 : 8); intento++) {
+      const consultarSubitems = async () => {
         const r = await mondayFetch(`query ($parentId: ID!) {
           items(ids: [$parentId]) { subitems { id name } }
         }`, {parentId: String(item.id)});
         existentes = r.data.items[0]?.subitems || [];
-        if ([...areas.values()].every(a => existentes.some(s => normal(s.name) === normal(a.nombre)))) break;
-        if (!editing && intento < 7) await new Promise(resolve => setTimeout(resolve, 1000));
+      };
+      const faltantes = () => [...areas.values()].filter(a =>
+        !existentes.some(s => normal(s.name) === normal(a.nombre)));
+      await consultarSubitems();
+      while (faltantes().length && Date.now() - inicioEspera < 20000) {
+        await new Promise(resolve => setTimeout(resolve, 450));
+        await consultarSubitems();
       }
+      const msEsperaSubitems = Date.now() - inicioEspera;
+      const inicioEscrituras = Date.now();
       // Resolver capacidad secuencialmente para conservar la reutilización de registros.
       const tareas = [];
       for (const area of areas.values()) {
@@ -507,7 +517,7 @@ const estado = ot.pendienteProgramacion
           const encontrados = existentes.filter(s => normal(s.name) === normal(area.nombre));
           if (encontrados.length > 1) throw new Error('Área duplicada: ' + area.nombre);
           const subitem = encontrados[0];
-          if (!subitem) throw new Error('No se encontró el área: ' + area.nombre);
+          if (!subitem) throw new Error('No se encontró el área: ' + area.nombre + '. Disponibles: ' + existentes.map(s => s.name).join(', '));
           const departamentoMonday =
             normal(area.nombre) === 'impresion y emplaque'
               ? 'Impresión y empaque'
@@ -549,10 +559,8 @@ const estado = ot.pendienteProgramacion
           }
 
           if (ot.pendienteProgramacion || area.horas <= 0) {
-            if (editing) {
-              valores.timerange_mm4115x2 = null;
-              valores.board_relation_mm72nwen = {item_ids: []};
-            }
+            valores.timerange_mm4115x2 = null;
+            valores.board_relation_mm72nwen = {item_ids: []};
           } else {
             const fechas = [...area.fechas].sort();
             if (fechas.length) valores.timerange_mm4115x2 = {from: fechas[0], to: fechas[fechas.length - 1]};
@@ -591,10 +599,13 @@ const estado = ot.pendienteProgramacion
         subitems,
         updatedColumns,
         columnErrors,
+        complete: columnErrors.length === 0 && subitems.length === areas.size,
         tiemposMs: {
           consultaTablero: msConsultaTablero,
           crearOValidar: msCrearOValidar,
           columnasOT: msColumnasOT,
+          esperaSubitems: msEsperaSubitems,
+          escriturasYCapacidad: Date.now() - inicioEscrituras,
           subitemsYCapacidad: Date.now() - inicioGuardado - msConsultaTablero - msCrearOValidar - msColumnasOT,
           total: Date.now() - inicioGuardado
         },
@@ -625,6 +636,7 @@ const estado = ot.pendienteProgramacion
           settings
         }
         items_page(limit: 500) {
+          cursor
           items {
             id
             name
@@ -650,10 +662,22 @@ const estado = ot.pendienteProgramacion
       });
     }
 
+    const items = [...board.items_page.items];
+    let cursor = board.items_page.cursor;
+    while (cursor) {
+      const pagina = await mondayFetch(`query ($cursor: String!) {
+        next_items_page(cursor: $cursor, limit: 500) {
+          cursor items { id name column_values { id text value type } }
+        }
+      }`, {cursor});
+      items.push(...pagina.data.next_items_page.items);
+      cursor = pagina.data.next_items_page.cursor;
+    }
     return res.status(200).json({
+      complete: true,
       board: board.name,
       columns: board.columns,
-      items: board.items_page.items
+      items
     });
 
   } catch (error) {

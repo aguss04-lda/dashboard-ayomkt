@@ -599,6 +599,15 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
 .main> .container > header{background:linear-gradient(110deg,#26123e,#422060);padding:16px 18px;margin:-16px -16px 14px;border-radius:0 0 14px 14px;color:#fff}.main> .container > header h1{color:#fff}.main> .container > header h1 .sub{color:#d9c6ed}.main> .container > header .header-controls button{border-color:#8260a1}.main> .container > header .header-controls button:not(.primary):not(.accent){background:#ffffff12;color:#fff}.main> .container > header .header-controls button:hover{filter:brightness(1.13)}
 .fm-v14-shortcuts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:2px 0 13px}.fm-v14-shortcut{display:flex;align-items:center;text-align:left;gap:11px;border:1px solid #e4def0;border-left:4px solid var(--accent,#6f3cad);background:#fff;border-radius:10px;padding:11px 10px;min-height:83px;box-shadow:0 2px 7px #24103e0b;color:#23183d;min-width:0;transition:transform .13s,box-shadow .13s}.fm-v14-shortcut:hover{transform:translateY(-2px);box-shadow:0 7px 14px #3b246221;background:#fcfaff}.fm-v14-shortcut:focus-visible{outline:3px solid #ac8bee;outline-offset:2px}.fm-v14-shortcut .fm-v14-ico{font-size:22px;flex:none}.fm-v14-shortcut .fm-v14-amount{font-size:27px;font-weight:800;line-height:1.03;display:block;color:var(--accent,#6130ac);font-family:'Space Grotesk',sans-serif}.fm-v14-shortcut .fm-v14-label{font-size:10.5px;font-weight:800;line-height:1.2;display:block;letter-spacing:.015em}.fm-v14-shortcut .fm-v14-sub{display:block;font-size:9px;color:#766c83;margin-top:3px}
 @media(max-width:1380px){.fm-v14-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:740px){.fm-v14-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}.main> .container > header{margin:0 0 14px}}
+
+#btnGuardarOT:disabled{opacity:.8;cursor:wait}
+.ot-spinner{display:inline-block;width:14px;height:14px;border:2px solid #ffffff80;border-top-color:white;border-radius:50%;animation:otspin .7s linear infinite;vertical-align:middle;margin-right:7px}
+@keyframes otspin{to{transform:rotate(360deg)}}
+#otAviso{position:fixed;right:22px;bottom:22px;z-index:10000;max-width:min(460px,90vw);padding:14px 18px;border-radius:10px;box-shadow:0 4px 20px #0003;font-weight:600;white-space:pre-line}
+#otAviso[hidden]{display:none}
+#otAviso.ok{background:var(--ok-bg);color:var(--ok);border:1px solid var(--ok)}
+#otAviso.warn{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn)}
+#otAviso.error{background:var(--danger-bg);color:var(--danger);border:1px solid var(--danger)}
 </style>
 </head>
 <body>
@@ -1302,7 +1311,7 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
     <button id="oDelete" style="display:none;color:var(--danger)" onclick="eliminarDesdeModal()">🗑️ Eliminar OT</button>
     <div class="right">
       <button onclick="cerrar('modalOT')">Cancelar</button>
-      <button class="primary" onclick="guardarOT()">Guardar OT</button>
+      <button id="btnGuardarOT" class="primary" onclick="guardarOT()">Guardar OT</button>
     </div>
   </div>
 </div></div>
@@ -4579,14 +4588,28 @@ async function crearItemEnMonday(ot) {
   }
 
   console.log('Respuesta de Monday:', data);
-  return data.item;
+  if (!data.item?.id) throw new Error("Monday no confirmó el ID de la OT");
+  return data;
 }
 
 let guardandoOT = false;
+let avisoOTTimer;
+function avisoOT(tipo, mensaje) {
+  let el = document.getElementById('otAviso');
+  if (!el) { el = document.createElement('div'); el.id='otAviso'; el.setAttribute('role','status'); document.body.appendChild(el); }
+  clearTimeout(avisoOTTimer);
+  el.className=tipo; el.textContent=mensaje; el.hidden=false;
+  avisoOTTimer=setTimeout(()=>{el.hidden=true;},tipo==='ok'?4000:12000);
+}
+function detalleErroresOT(data){return (data.columnErrors||[]).map(e=>e.column+': '+e.error).join('\n') || 'Monday no confirmó todas las áreas.';}
 async function guardarOT() {
   if (guardandoOT) return;
   guardandoOT = true;
-  try { await guardarOTInterna(); } finally { guardandoOT = false; }
+  const btn=document.getElementById('btnGuardarOT');
+  btn.disabled=true; btn.setAttribute('aria-busy','true');
+  btn.innerHTML='<span class="ot-spinner"></span>Cargando...';
+  try { await guardarOTInterna(); } catch(error) { avisoOT('error','Error al guardar: '+error.message); }
+  finally { guardandoOT=false; btn.disabled=false; btn.removeAttribute('aria-busy'); btn.textContent='Guardar OT'; }
 }
 async function guardarOTInterna() {
   const ot=document.getElementById('oOT').value.trim(), cliente=document.getElementById('oCliente').value.trim(), proyecto=document.getElementById('oProyecto').value.trim();
@@ -4624,6 +4647,7 @@ async function guardarOTInterna() {
     fechaIngreso,fechaEntrega,tipoEntrega,pendienteProgramacion,
     areas,horas:Math.round(horas),etapas:JSON.parse(JSON.stringify(stageDraft)),notas:document.getElementById('oNotas').value.trim(),materiales:document.getElementById('oMateriales').value};
   if(holguraVal!=='') obj.holguraEntreAreas=parseInt(holguraVal); // si queda vacío, no se guarda: usa la holgura general
+  let guardadoParcial = null;
   if(editId){
     const i=OTS.findIndex(o=>o.id===editId); const prev=OTS[i]||{};
     obj.id=editId;
@@ -4642,12 +4666,13 @@ async function guardarOTInterna() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'No se pudo actualizar');
-      if (data.columnErrors?.length) {
+      console.log('Respuesta de Monday:',data);
+      if (data.complete !== true || data.columnErrors?.length) {
         console.error('Actualización parcial en Monday',data.columnErrors);
-        alert('Monday recibió cambios parciales. Revisa F12 > Consola y vuelve a guardar para reintentar.'); return;
+        guardadoParcial=detalleErroresOT(data);
       }
       OTS[i]=obj;
-    } catch(error) { alert('Error al editar en Monday: '+error.message); return; }
+    } catch(error) { avisoOT('error','Error al editar en Monday: '+error.message); return; }
   }
     else {
     obj.id = Math.max(0, ...OTS.map(o => o.id)) + 1;
@@ -4656,16 +4681,20 @@ async function guardarOTInterna() {
     try {
       programar(obj);
 
-      const mondayItem = await crearItemEnMonday(obj);
-      obj.mondayItemId = mondayItem?.id || null;
+      const data = await crearItemEnMonday(obj);
+      obj.mondayItemId = String(data.item.id);
+      if (data.complete !== true || data.columnErrors?.length) guardadoParcial=detalleErroresOT(data);
     } catch (error) {
-      alert(`No se pudo crear la OT en Monday: ${error.message}`);
+      avisoOT('error',`No se confirmó la creación: ${error.message}. Revisa Monday antes de reintentar.`);
       return;
     }
 
     OTS.push(obj);
   }
-  guardar(); cerrar('modalOT'); render();
+  obj.sincronizacionPendiente=!!guardadoParcial;
+  guardar(); document.getElementById('modalOT').classList.remove('show'); editId=null; render();
+  if(guardadoParcial) avisoOT('warn','Guardado parcial en Monday. Abre la misma OT de prueba y vuelve a guardar.\n'+guardadoParcial);
+  else avisoOT('ok','¡Cargado exitosamente en Monday!');
 }
 const eliminacionesEnCurso = new Set();
 async function eliminarOT(id){
@@ -5422,7 +5451,7 @@ function toggleSidebar(){
 function moverSemana(d){semanaRef.setDate(semanaRef.getDate()+d*7);render();}
 function irHoy(){semanaRef=new Date();ganttRef=new Date();mesRef=new Date();calProyRef=new Date();instalRef=new Date();render();}
 function show(id){document.getElementById(id).classList.add('show');}
-function cerrar(id){document.getElementById(id).classList.remove('show');if(id==='modalOT')editId=null;}
+function cerrar(id){if(id==='modalOT'&&guardandoOT&&document.getElementById('btnGuardarOT')?.disabled)return;document.getElementById(id).classList.remove('show');if(id==='modalOT')editId=null;}
 
 function exportar(){
   const datos={version:'4.0-asistencia-planverano-decisiones',fecha:new Date().toLocaleString(),ots:OTS,capacidadSemanal,feriadosSemanal,feriadosFecha:FERIADOS_FECHA,tareasDiseno:TAREAS_DISENO,trabajadores:TRABAJADORES,salidas:SALIDAS,ausenciasTrabajador,actividadesApoyo:ACTIVIDADES_APOYO,incidenciasPersonal:INCIDENCIAS_PERSONAL,planVerano:PLAN_VERANO,historialSemanal,acuerdosReunion:ACUERDOS_REUNION,horasExtras:HORAS_EXTRAS,urgencias:URGENCIAS};
@@ -5718,10 +5747,13 @@ cargar(); nuevaActividadApoyo(); render();
            // ==========================================
     // INYECCIÓN DEFINITIVA DESDE MONDAY
     // ==========================================
-    const MONDAY_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJ0aWQiOjczMTYxMzM1MCwiYWFpIjoxMSwidWlkIjoxMjM0NjE4MzUsImlhZCI6IjIwMjYtMTItMDlUMTg6NDY6NTkuOTk5WiIsInBlciI6Im1lOndyaXRlIiwiYWN0aWQiOjE3MzY2OTEyLCJyZ24iOiJ1c2UxIn0.nNSxJ731if-FTBPDspTQAbyLOCkxe_fQnImvlFwDSgE'; 
+
     const MONDAY_BOARD_ID = '18410545415';
 
+let sincronizandoMonday=false;
 async function inyectarDatosMonday() {
+    if(sincronizandoMonday || guardandoOT || eliminacionesEnCurso.size || document.getElementById('modalOT').classList.contains('show')) return;
+    sincronizandoMonday=true;
     console.log("Conectando al backend de Monday...");
     
     try {
@@ -5746,7 +5778,7 @@ async function inyectarDatosMonday() {
             throw new Error(respuesta.error);
         }
 
-        if (!Array.isArray(respuesta.items)) {
+        if (respuesta.complete !== true || !Array.isArray(respuesta.items)) {
             throw new Error('El backend no devolvió una lista válida en "items".');
         }
 
@@ -5911,14 +5943,16 @@ async function inyectarDatosMonday() {
                 orden.id = Number(orden.id);
             }
         }
-        // Puente temporal para el motor actual de Nicole.
-        localStorage.setItem(
-            'pp_ots',
-            JSON.stringify(otsTransformadas.map(remoto => {
-                const local = OTS.find(o => String(o.mondayItemId) === remoto.mondayItemId && o.ot === remoto.ot);
-                return /^OT-PRUEBA-/i.test(remoto.ot) && local?.etapas?.length ? {...local, mondayItemId:remoto.mondayItemId} : remoto;
-            }))
-        );
+        // Aplicar solo una lectura completa; preservar planificación local de OT vigentes.
+        if (guardandoOT || eliminacionesEnCurso.size || document.getElementById('modalOT').classList.contains('show')) return;
+        const locales = new Map(OTS.filter(o=>o.mondayItemId).map(o=>[String(o.mondayItemId),o]));
+        OTS = otsTransformadas.map(remoto => {
+            const local = locales.get(remoto.mondayItemId);
+            return /^OT-PRUEBA-/i.test(remoto.ot) && local?.etapas?.length && local.ot===remoto.ot
+              ? {...local, id: remoto.id, mondayItemId:remoto.mondayItemId} : remoto;
+        });
+        OTS.forEach(migrarOT);
+        guardar(); render();
 
         if (!localStorage.getItem('pp_trabajadores')) {
             localStorage.setItem(
@@ -5951,16 +5985,14 @@ async function inyectarDatosMonday() {
             `Se inyectaron ${otsTransformadas.length} órdenes desde Monday.`
         );
 
-        if (!sessionStorage.getItem('recargado_monday')) {
-            sessionStorage.setItem('recargado_monday', 'true');
-            location.reload();
-        }
 
     } catch (error) {
         console.error('Error conectando a Monday:', error);
-    }
+    } finally { sincronizandoMonday=false; }
 }
 
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden) inyectarDatosMonday();});
+    window.addEventListener('focus',inyectarDatosMonday);
     // Ejecutamos la inyección
     window.addEventListener('load', () => {
         setTimeout(inyectarDatosMonday, 1000); 
