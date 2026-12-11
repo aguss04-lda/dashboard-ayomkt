@@ -35,6 +35,36 @@ export default async function handler(req, res) {
   };
 
   const { action, name, ot } = req.body || {};
+  if (action === 'delete') {
+    const itemId = String(req.body?.itemId || '');
+    const nombre = String(name || '').trim();
+    if (!/^\d+$/.test(itemId) || !nombre) {
+      return res.status(400).json({error: 'Falta ID o nombre de la OT'});
+    }
+    // Limitar esta primera versión a OT de prueba mientras se valida el flujo.
+    if (!/^OT-PRUEBA-/i.test(nombre)) {
+      return res.status(403).json({error: 'Por seguridad, solo se permite eliminar OT-PRUEBA- desde Nicole'});
+    }
+    try {
+      const consulta = await mondayFetch(`query ($id: ID!) {
+        items(ids: [$id]) { id name board { id } }
+      }`, {id: itemId});
+      const orden = consulta.data?.items?.[0];
+      if (!orden || String(orden.board?.id) !== '18410545415' || orden.name !== nombre) {
+        return res.status(409).json({error: 'La OT no coincide con el ID, nombre o tablero de producción'});
+      }
+      const resultado = await mondayFetch(`mutation ($id: ID!) {
+        delete_item(item_id: $id) { id }
+      }`, {id: itemId});
+      if (String(resultado.data?.delete_item?.id) !== itemId) {
+        throw new Error('Monday no confirmó la eliminación');
+      }
+      return res.status(200).json({deleted: true, itemId});
+    } catch (error) {
+      return res.status(500).json({error: error.message});
+    }
+  }
+
   if (action === 'capacidad') {
   try {
     const resultado = await mondayFetch(`

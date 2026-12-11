@@ -4621,6 +4621,7 @@ async function guardarOT() {
   if(editId){
     const i=OTS.findIndex(o=>o.id===editId); const prev=OTS[i]||{};
     obj.id=editId;
+    obj.mondayItemId=prev.mondayItemId || null;
     obj.historial=prev.historial?JSON.parse(JSON.stringify(prev.historial)):[];
     const ultimo=obj.historial[obj.historial.length-1];
     if(!ultimo||ultimo.estado!==estadoNuevo) obj.historial.push({estado:estadoNuevo,fecha:fISO(new Date())});
@@ -4644,8 +4645,39 @@ async function guardarOT() {
   }
   guardar(); cerrar('modalOT'); render();
 }
-function eliminarOT(id){if(!confirm('¿Eliminar esta OT?'))return;OTS=OTS.filter(o=>o.id!==id);guardar();render();}
-function eliminarDesdeModal(){if(editId!=null){if(!confirm('¿Eliminar esta OT?'))return;OTS=OTS.filter(o=>o.id!==editId);guardar();cerrar('modalOT');render();}}
+const eliminacionesEnCurso = new Set();
+async function eliminarOT(id){
+  const orden = OTS.find(o => String(o.id) === String(id));
+  if (!orden || eliminacionesEnCurso.has(String(id))) return false;
+  const mondayId = String(orden.mondayItemId || '');
+  if (!/^\d+$/.test(mondayId)) {
+    alert('Esta OT no tiene un ID de Monday verificado. No se eliminará. Recarga Nicole y vuelve a intentar.');
+    return false;
+  }
+  if (!confirm(`¿Eliminar ${orden.ot} de Nicole y Monday, incluidos sus subelementos? Los registros de capacidad semanal se conservarán.`)) return false;
+  eliminacionesEnCurso.add(String(id));
+  try {
+    const respuesta = await fetch('/api/monday', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'delete', itemId: mondayId, name: orden.ot})
+    });
+    const datos = await respuesta.json();
+    if (!respuesta.ok || datos.deleted !== true || String(datos.itemId) !== mondayId) {
+      throw new Error(datos.error || 'Monday no confirmó la eliminación');
+    }
+    OTS = OTS.filter(o => String(o.id) !== String(id));
+    guardar(); render();
+    return true;
+  } catch (error) {
+    alert('No se pudo completar la eliminación: ' + error.message + '. Revisa Monday antes de reintentar.');
+    return false;
+  } finally {
+    eliminacionesEnCurso.delete(String(id));
+  }
+}
+async function eliminarDesdeModal(){
+  if (editId != null && await eliminarOT(editId)) cerrar('modalOT');
+}
 // Detecta OT con el mismo número (ot) repetido y deja SOLO una por número: la que tenga
 // más información (más etapas registradas y, a igualdad, más entradas de historial).
 // No toca OT que no estén duplicadas. Pensado para limpiar duplicados creados antes de
@@ -5814,7 +5846,8 @@ async function inyectarDatosMonday() {
                 'Detenido': 'Detenido'
             };
             return {
-                id: item.id || '',
+                id: Number(item.id),
+                mondayItemId: String(item.id),
                 ot: nombre,
 
                 estado: estadosMonday[estadoMonday] || estadoMonday,
@@ -5847,6 +5880,15 @@ async function inyectarDatosMonday() {
             };
         });
 
+        // Recuperar el ID real en registros previamente importados.
+        const porId = new Map(otsTransformadas.map(o => [String(o.mondayItemId), o]));
+        for (const orden of OTS) {
+            const remoto = porId.get(String(orden.mondayItemId || orden.id));
+            if (remoto && remoto.ot === orden.ot) {
+                orden.mondayItemId = remoto.mondayItemId;
+                orden.id = Number(orden.id);
+            }
+        }
         // Puente temporal para el motor actual de Nicole.
         localStorage.setItem(
             'pp_ots',
