@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Flow Manager V14 · Dashboard Ejecutivo</title>
+<link rel="icon" href="data:,">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap');
 
@@ -1136,6 +1137,17 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
 
   <!-- PROYECTOS -->
   <div id="proyectos" class="tab-content">
+    <div class="toolbar" style="justify-content:flex-start;align-items:center">
+      <button id="vistaLocalOT" class="primary" onclick="cambiarVistaOT(false)">Planificación local</button>
+      <button id="vistaMondayOT" onclick="cambiarVistaOT(true)">Órdenes de Monday</button>
+    </div>
+    <section id="panelMondayOT" hidden>
+      <div class="note info">Solo lectura · Los registros de Monday no se incorporan todavía a los cálculos de capacidad ni sustituyen la planificación local.</div>
+      <div class="ot-controls"><input id="filtroMondayOT" type="text" placeholder="Buscar OT, proyecto, cliente o estado" oninput="pintarConsultaMonday()"><button id="actualizarMondayOT" onclick="cargarConsultaMonday()">Actualizar</button></div>
+      <p id="estadoMondayOT" role="status" aria-live="polite"></p>
+      <div class="data-table" style="max-height:65vh;overflow:auto"><table><thead><tr><th>OT / Proyecto</th><th>Cliente</th><th>Estado</th><th>Ingreso</th><th>Fecha Gantt / cronograma</th></tr></thead><tbody id="filasMondayOT"></tbody></table></div>
+    </section>
+    <section id="panelLocalOT">
     <div class="ot-controls">
       <input type="text" id="searchOT" placeholder="Buscar por OT o cliente...">
       <select id="fArea"><option value="">Todas las áreas</option></select>
@@ -1148,6 +1160,7 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
       </div>
       <div id="otList"></div>
     </div>
+    </section>
   </div>
 
   <!-- SEGUIMIENTO POR ETAPAS -->
@@ -5644,9 +5657,30 @@ function abrirConsultaMonday(){
   cargarConsultaMonday();
 }
 function valorConsultaMonday(item,id){
-  return String((item.column_values || []).find(c=>c.id===id)?.text || '');
+  const c=(item.column_values || []).find(c=>c.id===id); return String(c?.display_value || c?.text || '');
+}
+function cambiarVistaOT(remoto){
+  document.getElementById('panelLocalOT').hidden=remoto;
+  document.getElementById('panelMondayOT').hidden=!remoto;
+  document.getElementById('vistaLocalOT').classList.toggle('primary',!remoto);
+  document.getElementById('vistaMondayOT').classList.toggle('primary',remoto);
+  if(remoto){pintarConsultaMonday();if(!consultaMondayItems.length)cargarConsultaMonday();}
+}
+function pintarPanelMondayOT(){
+  const q=document.getElementById('filtroMondayOT').value.trim().toLocaleLowerCase('es-CL');
+  const frag=document.createDocumentFragment();let count=0;
+  for(const i of consultaMondayItems){
+    const v=[i.name,valorConsultaMonday(i,'lookup_mm2v7fh9'),valorConsultaMonday(i,'color_mm2v118c'),valorConsultaMonday(i,'date_mm2vmrax'),valorConsultaMonday(i,'lookup_mm7yhwdv')||valorConsultaMonday(i,'timerange_mm2vm9av')];
+    if(!v.join(' ').toLocaleLowerCase('es-CL').includes(q))continue;
+    count++;const tr=document.createElement('tr');
+    for(const [j,x] of v.entries()){const td=document.createElement('td');td.textContent=x||'—';if(j===0)td.style.textAlign='left';tr.appendChild(td);}frag.appendChild(tr);
+  }
+  document.getElementById('filasMondayOT').replaceChildren(frag);
+  document.getElementById('estadoMondayOT').textContent=consultaMondayMensaje+(consultaMondayItems.length?' · Mostrando '+count+' de '+consultaMondayItems.length:'');
+  const btn=document.getElementById('actualizarMondayOT');btn.disabled=consultaMondayCargando;btn.textContent=consultaMondayCargando?'Cargando…':'Actualizar';
 }
 function pintarConsultaMonday(){
+  pintarPanelMondayOT();
   const filtro = document.getElementById('consultaMondayFiltro').value.trim().toLocaleLowerCase('es-CL');
   const filas = document.getElementById('consultaMondayFilas');
   const coincidencias = consultaMondayItems.filter(i=>[i.name,valorConsultaMonday(i,'lookup_mm2v7fh9'),valorConsultaMonday(i,'color_mm2v118c')].join(' ').toLocaleLowerCase('es-CL').includes(filtro));

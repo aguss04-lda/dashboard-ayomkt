@@ -660,6 +660,7 @@ const estado = ot.pendienteProgramacion
               text
               value
               type
+              ... on MirrorValue { display_value }
             }
           }
         }
@@ -682,7 +683,7 @@ const estado = ot.pendienteProgramacion
     while (cursor) {
       const pagina = await mondayFetch(`query ($cursor: String!) {
         next_items_page(cursor: $cursor, limit: 500) {
-          cursor items { id name column_values { id text value type } }
+          cursor items { id name column_values { id text value type ... on MirrorValue { display_value } } }
         }
       }`, {cursor});
       items.push(...pagina.data.next_items_page.items);
