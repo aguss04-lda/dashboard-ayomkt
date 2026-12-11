@@ -434,13 +434,13 @@ button.accent:hover{filter:brightness(0.97)}
 .ot-controls{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
 .ot-controls input[type=text]{flex:1;min-width:180px}
 .ot-table{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.ot-head,.ot-row{display:grid;grid-template-columns:95px 130px 1fr 70px 60px 90px 92px 96px;gap:10px;padding:11px 14px;align-items:center}
+.ot-head,.ot-row{display:grid;grid-template-columns:110px minmax(180px,1fr) 90px 90px 60px 90px 92px 96px;gap:10px;padding:11px 14px;align-items:center}
 .ot-head{background:var(--surface-2);font-size:10.5px;font-weight:600;text-transform:uppercase;color:var(--ink-soft);letter-spacing:0.04em;border-bottom:1px solid var(--line)}
 .ot-row{border-bottom:1px solid var(--line);font-size:13px}
 .ot-row:hover{background:var(--surface-2)} .ot-row:last-child{border-bottom:none}
 .ot-row.danger{background:var(--danger-bg)} .ot-row.warn-row{background:var(--warn-bg)}
 .ot-id{font-family:'IBM Plex Mono',monospace;font-weight:600}
-.ot-proj{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.ot-proj{white-space:normal;overflow-wrap:anywhere;font-weight:500;line-height:1.4}
 .ot-dates{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink-soft)}
 .badge{display:inline-block;padding:3px 8px;border-radius:100px;font-size:10.5px;font-weight:600;font-family:'IBM Plex Mono',monospace;white-space:nowrap}
 .badge.warn{background:var(--warn-bg);color:var(--warn)} .badge.danger{background:var(--danger-bg);color:var(--danger)}
