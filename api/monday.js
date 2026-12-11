@@ -161,6 +161,7 @@ if (action === 'subitemColumns') {
     const editing = action === 'update';
     const itemName = String(ot?.ot || name || '').trim();
 
+    if (action==='create'&&!/^OT-PRUEBA-/i.test(itemName)) return res.status(403).json({error:'Creación piloto: solo OT-PRUEBA-'});
     if (!itemName) {
       return res.status(400).json({
         error: 'Falta el nombre de la OT'

@@ -434,7 +434,7 @@ button.accent:hover{filter:brightness(0.97)}
 .ot-controls{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
 .ot-controls input[type=text]{flex:1;min-width:180px}
 .ot-table{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.ot-head,.ot-row{display:grid;grid-template-columns:110px minmax(180px,1fr) 90px 90px 60px 90px 92px 96px;gap:10px;padding:11px 14px;align-items:center}
+.ot-head,.ot-row{display:grid;grid-template-columns:95px 130px 1fr 70px 60px 90px 92px 96px;gap:10px;padding:11px 14px;align-items:center}
 .ot-head{background:var(--surface-2);font-size:10.5px;font-weight:600;text-transform:uppercase;color:var(--ink-soft);letter-spacing:0.04em;border-bottom:1px solid var(--line)}
 .ot-row{border-bottom:1px solid var(--line);font-size:13px}
 .ot-row:hover{background:var(--surface-2)} .ot-row:last-child{border-bottom:none}
@@ -653,6 +653,7 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
       <button class="accent" onclick="abrirRapido()">⚡ Carga rápida</button>
       <button onclick="abrirSimulador()">🔍 Simulador</button>
       <button onclick="exportar()">📥 Exportar</button>
+      <button id="fmModoBtn" type="button" onclick="cambiarModoFM()">Respaldo Nicole</button>
       <button onclick="importarClick()" title="Importa personal y ausencias sin reemplazar las OT de Monday">📂 Importar personal</button>
       <button onclick="eliminarOTsDuplicadas()" title="Busca OT con el mismo número repetido y deja solo la versión más completa de cada una">🧹 Quitar OT duplicadas</button>
       <input type="file" id="fileInput" accept="application/json" style="display:none" onchange="importar(event)">
@@ -1552,20 +1553,22 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
 </div></div>
 
 <script>
+const MODO_RESPALDO = new URLSearchParams(location.search).get('modo')==='respaldo' || location.protocol==='file:';
+const almacenamientoFM={getItem:k=>localStorage.getItem((MODO_RESPALDO?'nicole_respaldo_':'')+k),setItem:(k,v)=>localStorage.setItem((MODO_RESPALDO?'nicole_respaldo_':'')+k,v),removeItem:k=>localStorage.removeItem((MODO_RESPALDO?'nicole_respaldo_':'')+k)};
 /* ============================================================
    MÓDULO 1 · MODELO Y DATOS BASE
    ============================================================ */
 const AREAS=[
-  {id:'madera',nombre:'MADERA',personas:7,horasSemanales:239.4},
-  {id:'laser',nombre:'LÁSER',personas:1,horasSemanales:39},
-  {id:'soldadura',nombre:'METALURGÍA',personas:3,horasSemanales:79.8},
-  {id:'electricidad',nombre:'ELECTRICIDAD',personas:3,horasSemanales:99.75},
-  {id:'embalaje',nombre:'EMBALAJE',personas:0,horasSemanales:0},
-  {id:'acrilico',nombre:'ACRÍLICO',personas:1,horasSemanales:39},
-  {id:'pintura',nombre:'PINTURA',personas:2,horasSemanales:79.8},
-  {id:'emplaque',nombre:'IMPRESIÓN Y EMPLAQUE',personas:3,horasSemanales:119.7},
-  {id:'cama-plana',nombre:'IMPRESIÓN POP',personas:2,horasSemanales:79.8},
-  {id:'diseno-industrial',nombre:'Diseño Industrial',personas:3,horasSemanales:109.7}
+  {id:'madera',nombre:'Madera',personas:7,horasSemanales:239.4},
+  {id:'electricidad',nombre:'Electricidad',personas:3,horasSemanales:99.75},
+  {id:'soldadura',nombre:'Soldadura',personas:3,horasSemanales:79.8},
+  {id:'acrilico',nombre:'Acrílico',personas:1,horasSemanales:39},
+  {id:'laser',nombre:'Láser',personas:1,horasSemanales:39},
+  {id:'cama-plana',nombre:'Imp. Cama Plana',personas:2,horasSemanales:79.8},
+  {id:'diseno-industrial',nombre:'Diseño Industrial',personas:3,horasSemanales:109.7},
+  {id:'pintura',nombre:'Pintura',personas:2,horasSemanales:79.8},
+  {id:'emplaque',nombre:'Emplaque / Impresión Gráfica',personas:3,horasSemanales:119.7},
+  {id:'embalaje',nombre:'Embalaje',personas:0,horasSemanales:0}
 ];
 const AREA_IDS=AREAS.map(a=>a.id);
 const areaColor=id=>getComputedStyle(document.documentElement).getPropertyValue('--'+id).trim()||'#888';
@@ -1613,6 +1616,7 @@ const personasDeArea=aid=>TRABAJADORES.filter(w=>w.areaId===aid).length;
 function capBaseArea(areaId){
   const ws=TRABAJADORES.filter(w=>w.areaId===areaId);
   if(ws.length) return ws.reduce((s,w)=>s+(Number(w.horasSemana)||0),0);
+  if(!MODO_RESPALDO)return 0;
   const a=AREAS.find(x=>x.id===areaId); return a?a.horasSemanales:0;
 }
 
@@ -1669,34 +1673,35 @@ const disenadoras=()=>TRABAJADORES.filter(w=>w.areaId==='diseno-industrial');
 
 function cargar(){
   try{
-    const o=localStorage.getItem('pp_ots'); if(o)OTS=JSON.parse(o);
-    const c=localStorage.getItem('pp_cap'); if(c)capacidadSemanal=JSON.parse(c);
-    const f=localStorage.getItem('pp_fer'); if(f)feriadosSemanal=JSON.parse(f);
-    const ff=localStorage.getItem('pp_feriados_fecha'); if(ff)FERIADOS_FECHA=JSON.parse(ff);
+    const o=almacenamientoFM.getItem('pp_ots'); if(o)OTS=JSON.parse(o);
+    const c=almacenamientoFM.getItem('pp_cap'); if(c)capacidadSemanal=JSON.parse(c);
+    const f=almacenamientoFM.getItem('pp_fer'); if(f)feriadosSemanal=JSON.parse(f);
+    const ff=almacenamientoFM.getItem('pp_feriados_fecha'); if(ff)FERIADOS_FECHA=JSON.parse(ff);
     // migrar datos del dashboard anterior si existieran
     if(!OTS.length){
-      const prev=localStorage.getItem('taller_ots');
+      const prev=almacenamientoFM.getItem('taller_ots');
       if(prev){ OTS=JSON.parse(prev); }
-      const pc=localStorage.getItem('taller_capacidad'); if(pc&&!Object.keys(capacidadSemanal).length)capacidadSemanal=JSON.parse(pc);
-      const pf=localStorage.getItem('taller_feriados'); if(pf&&!Object.keys(feriadosSemanal).length)feriadosSemanal=JSON.parse(pf);
+      const pc=almacenamientoFM.getItem('taller_capacidad'); if(pc&&!Object.keys(capacidadSemanal).length)capacidadSemanal=JSON.parse(pc);
+      const pf=almacenamientoFM.getItem('taller_feriados'); if(pf&&!Object.keys(feriadosSemanal).length)feriadosSemanal=JSON.parse(pf);
     }
-    const t=localStorage.getItem('pp_diseno'); if(t)TAREAS_DISENO=JSON.parse(t);
-    const wk=localStorage.getItem('pp_trabajadores'); if(wk)TRABAJADORES=JSON.parse(wk);
-    const hs=localStorage.getItem('pp_hist_sem'); if(hs)historialSemanal=JSON.parse(hs);
-    const au=localStorage.getItem('pp_ausencias'); if(au)ausenciasTrabajador=JSON.parse(au);
-    const sa=localStorage.getItem('pp_salidas'); if(sa)SALIDAS=JSON.parse(sa);
-    const aa=localStorage.getItem('pp_activ_apoyo'); if(aa)ACTIVIDADES_APOYO=JSON.parse(aa);
-    const pv=localStorage.getItem('pp_plan_verano');if(pv)PLAN_VERANO=JSON.parse(pv);
-    const ip=localStorage.getItem('pp_incidencias_personal'); if(ip)INCIDENCIAS_PERSONAL=JSON.parse(ip);
-    const ar=localStorage.getItem('pp_acuerdos_reunion'); if(ar)ACUERDOS_REUNION=JSON.parse(ar);
-    const hx=localStorage.getItem('pp_horas_extras');if(hx)HORAS_EXTRAS=JSON.parse(hx);
-    const ug=localStorage.getItem('pp_urgencias');if(ug)URGENCIAS=JSON.parse(ug);
+    const t=almacenamientoFM.getItem('pp_diseno'); if(t)TAREAS_DISENO=JSON.parse(t);
+    const wk=almacenamientoFM.getItem('pp_trabajadores'); if(wk)TRABAJADORES=JSON.parse(wk);
+    const hs=almacenamientoFM.getItem('pp_hist_sem'); if(hs)historialSemanal=JSON.parse(hs);
+    const au=almacenamientoFM.getItem('pp_ausencias'); if(au)ausenciasTrabajador=JSON.parse(au);
+    const sa=almacenamientoFM.getItem('pp_salidas'); if(sa)SALIDAS=JSON.parse(sa);
+    const aa=almacenamientoFM.getItem('pp_activ_apoyo'); if(aa)ACTIVIDADES_APOYO=JSON.parse(aa);
+    const pv=almacenamientoFM.getItem('pp_plan_verano');if(pv)PLAN_VERANO=JSON.parse(pv);
+    const ip=almacenamientoFM.getItem('pp_incidencias_personal'); if(ip)INCIDENCIAS_PERSONAL=JSON.parse(ip);
+    const ar=almacenamientoFM.getItem('pp_acuerdos_reunion'); if(ar)ACUERDOS_REUNION=JSON.parse(ar);
+    const hx=almacenamientoFM.getItem('pp_horas_extras');if(hx)HORAS_EXTRAS=JSON.parse(hx);
+    const ug=almacenamientoFM.getItem('pp_urgencias');if(ug)URGENCIAS=JSON.parse(ug);
   }catch(e){console.warn(e);}
-  if(!OTS.length) sembrar();
+  if(MODO_RESPALDO&&!OTS.length&&!almacenamientoFM.getItem('pp_ots')) sembrar();
   unificarEmplaqueImpresionGrafica();
   OTS.forEach(migrarOT);
   OTS.forEach(limpiarDisenoGrafico);
-  if(!TAREAS_DISENO.length && !localStorage.getItem('pp_personal_importado')) sembrarDiseno();
+  if(MODO_RESPALDO&&!TAREAS_DISENO.length&&!almacenamientoFM.getItem('pp_diseno')) sembrarDiseno();
+  if(!MODO_RESPALDO&&!almacenamientoFM.getItem('pp_personal_importado')&&JSON.stringify(TRABAJADORES)===JSON.stringify(TRABAJADORES_SEED)) TRABAJADORES=[];
   SALIDAS.forEach(migrarSalida);
   congelarSemanasCerradas();
 }
@@ -1726,21 +1731,21 @@ function limpiarDisenoGrafico(ot){
   }
 }
 function guardar(){
-  localStorage.setItem('pp_ots',JSON.stringify(OTS));
-  localStorage.setItem('pp_cap',JSON.stringify(capacidadSemanal));
-  localStorage.setItem('pp_fer',JSON.stringify(feriadosSemanal));
-  localStorage.setItem('pp_feriados_fecha',JSON.stringify(FERIADOS_FECHA));
-  localStorage.setItem('pp_diseno',JSON.stringify(TAREAS_DISENO));
-  localStorage.setItem('pp_trabajadores',JSON.stringify(TRABAJADORES));
-  localStorage.setItem('pp_hist_sem',JSON.stringify(historialSemanal));
-  localStorage.setItem('pp_ausencias',JSON.stringify(ausenciasTrabajador));
-  localStorage.setItem('pp_salidas',JSON.stringify(SALIDAS));
-  localStorage.setItem('pp_activ_apoyo',JSON.stringify(ACTIVIDADES_APOYO));
-  localStorage.setItem('pp_plan_verano',JSON.stringify(PLAN_VERANO));
-  localStorage.setItem('pp_incidencias_personal',JSON.stringify(INCIDENCIAS_PERSONAL));
-  localStorage.setItem('pp_acuerdos_reunion',JSON.stringify(ACUERDOS_REUNION));
-  localStorage.setItem('pp_horas_extras',JSON.stringify(HORAS_EXTRAS));
-  localStorage.setItem('pp_urgencias',JSON.stringify(URGENCIAS));
+  almacenamientoFM.setItem('pp_ots',JSON.stringify(OTS));
+  almacenamientoFM.setItem('pp_cap',JSON.stringify(capacidadSemanal));
+  almacenamientoFM.setItem('pp_fer',JSON.stringify(feriadosSemanal));
+  almacenamientoFM.setItem('pp_feriados_fecha',JSON.stringify(FERIADOS_FECHA));
+  almacenamientoFM.setItem('pp_diseno',JSON.stringify(TAREAS_DISENO));
+  almacenamientoFM.setItem('pp_trabajadores',JSON.stringify(TRABAJADORES));
+  almacenamientoFM.setItem('pp_hist_sem',JSON.stringify(historialSemanal));
+  almacenamientoFM.setItem('pp_ausencias',JSON.stringify(ausenciasTrabajador));
+  almacenamientoFM.setItem('pp_salidas',JSON.stringify(SALIDAS));
+  almacenamientoFM.setItem('pp_activ_apoyo',JSON.stringify(ACTIVIDADES_APOYO));
+  almacenamientoFM.setItem('pp_plan_verano',JSON.stringify(PLAN_VERANO));
+  almacenamientoFM.setItem('pp_incidencias_personal',JSON.stringify(INCIDENCIAS_PERSONAL));
+  almacenamientoFM.setItem('pp_acuerdos_reunion',JSON.stringify(ACUERDOS_REUNION));
+  almacenamientoFM.setItem('pp_horas_extras',JSON.stringify(HORAS_EXTRAS));
+  almacenamientoFM.setItem('pp_urgencias',JSON.stringify(URGENCIAS));
 }
 function sembrar(){
   const wk=weekKey(new Date());
@@ -1784,7 +1789,7 @@ function migrarOT(ot){
   if(ot.id==null) ot.id=Math.max(0,...OTS.map(o=>o.id||0))+1;
   if(!ot.prioridad) ot.prioridad='Media';
   if(ot.avance==null) ot.avance=0;
-  if(!ot.fechaInicio){
+  if(!ot.fechaInicio && !ot.sinDetalleMonday){
     ot.fechaInicio = ot.semana ? ot.semana : weekKey(new Date());
   }
   if(!ot.etapas || !ot.etapas.length){
@@ -2001,7 +2006,7 @@ function programar(ot){
   if(!ot.fechaIngreso) ot.fechaIngreso=ot.fechaInicio;
   if(!ot.fechaEntrega) ot.fechaEntrega=ot.fechaTermino;
 }
-function recompute(){ OTS.forEach(ot=>{programar(ot);recalcAvanceOT(ot);}); }
+function recompute(){ OTS.forEach(ot=>{if(!MODO_RESPALDO&&ot.mondayItemId&&!ot.etapas?.length)return;programar(ot);recalcAvanceOT(ot);}); }
 
 /* ===== ESTADOS DE FLUJO (ampliados) =====
    cat: 'pend' pendiente · 'proc' en ejecución (etapa real de producción) · 'block' bloqueado/atrasado · 'fin' terminado
@@ -2010,6 +2015,7 @@ function recompute(){ OTS.forEach(ot=>{programar(ot);recalcAvanceOT(ot);}); }
    Las áreas (con capacidad y trabajadores) son solo las de la lista AREAS. */
 const ESTADOS=[
   {n:'Pendiente',cat:'pend',c:'#5B6472'},
+  {n:'Detenido',cat:'espera',c:'#C6373A'},
   // ---- Etapas reales de producción (activas, sí cuentan como atraso si se retrasan) ----
   {n:'Falta Diseño',cat:'espera',c:'#7A5C9E'},
   {n:'Enviado a Corte',cat:'espera',c:'#8E6BAF'},
@@ -2166,13 +2172,10 @@ function fechaTerminoAjustada(ot){
   return total>0?addHabiles(base,total):base;
 }
 // OT realmente atrasada por PRODUCCIÓN (no cuenta si está detenida esperando algo externo)
-function estaAtrasadaReal(ot) {
-  if (!ot) return false;
-
-  if (estCat(ot.estado) === 'fin') return false;
-
-  // Únicamente las órdenes normalizadas como Detenido cuentan.
-  return String(ot.estado || '').trim() === 'Detenido';
+function estaAtrasadaReal(ot){
+  if(!activa(ot)||esDetenida(ot)||(!MODO_RESPALDO&&ot.sinDetalleMonday&&!ot.fechaTermino)) return false;
+  if(ot.estado==='Atrasado') return true;
+  return fechaTerminoAjustada(ot)<d0(new Date());
 }
 
 // OT crítica: atrasada en producción, vencida, por vencer (≤3d, contando fecha ajustada) o prioridad Alta activa.
@@ -2302,6 +2305,7 @@ function capBaseAreaSemana(areaId,wk){
       return total+h;
     },0);
   }
+  if(!MODO_RESPALDO)return 0;
   const a=AREAS.find(x=>x.id===areaId);
   return a?(a.horasSemanales||0)*diasHabilesSemana(wk)/5:0;
 }
@@ -3047,12 +3051,12 @@ function fmCopiarDecision(){if(navigator.clipboard?.writeText){navigator.clipboa
 
 /* V13: paneles ocultables sin alterar ni borrar datos de operación. */
 const FM_V13_MODULES={indicadores:'Indicadores principales',areas:'Capacidad por área',decisiones:'Centro de decisiones',respaldo:'Detalle de horas y asistencia',riesgos:'OTE en riesgo',comite:'Acciones del comité',evolucion:'Evolución semanal'};
-function fmV13State(){try{return JSON.parse(localStorage.getItem('fm_v13_layout')||'{}')||{};}catch(e){return {};}}
-function fmV13Save(st){localStorage.setItem('fm_v13_layout',JSON.stringify(st));}
+function fmV13State(){try{return JSON.parse(almacenamientoFM.getItem('fm_v13_layout')||'{}')||{};}catch(e){return {};}}
+function fmV13Save(st){almacenamientoFM.setItem('fm_v13_layout',JSON.stringify(st));}
 function fmV13Panel(id,mode){const st=fmV13State();st[id]=Object.assign({},st[id]||{},mode);fmV13Save(st);fmV13Apply();}
 function fmV13Apply(){const st=fmV13State();Object.keys(FM_V13_MODULES).forEach(id=>{const el=document.querySelector('[data-fm-module="'+id+'"]');if(!el)return;const t=st[id]||{};el.classList.toggle('is-hidden',!!t.hidden);el.classList.toggle('is-collapsed',!!t.collapsed);el.classList.toggle('is-expanded',!!t.expanded);const c=el.querySelector('[data-fm-controls]');if(c)c.innerHTML=`<button title="${t.collapsed?'Mostrar contenido':'Contraer contenido'}" aria-label="${t.collapsed?'Mostrar':'Contraer'} ${FM_V13_MODULES[id]}" onclick="fmV13Panel('${id}',{collapsed:${!t.collapsed}})">${t.collapsed?'▾':'−'}</button><button title="${t.expanded?'Tamaño normal':'Ampliar panel'}" aria-label="Ampliar ${FM_V13_MODULES[id]}" onclick="fmV13Panel('${id}',{expanded:${!t.expanded}})">${t.expanded?'↙':'⤢'}</button><button title="Ocultar panel; podrás recuperarlo desde Personalizar vista" aria-label="Ocultar ${FM_V13_MODULES[id]}" onclick="fmV13Panel('${id}',{hidden:true})">×</button>`;});const menu=document.getElementById('fmV13MenuItems');if(menu)menu.innerHTML=Object.keys(FM_V13_MODULES).map(id=>`<label><input type="checkbox" ${st[id]?.hidden?'':'checked'} onchange="fmV13Panel('${id}',{hidden:!this.checked})"> ${FM_V13_MODULES[id]}</label>`).join('');}
 function fmV13ToggleMenu(){const e=document.getElementById('fmV13Menu');if(e){e.hidden=!e.hidden;fmV13Apply();}}
-function fmV13Reset(){localStorage.removeItem('fm_v13_layout');fmV13Apply();}
+function fmV13Reset(){almacenamientoFM.removeItem('fm_v13_layout');fmV13Apply();}
 function fmV13ChangeWeek(v){if(!v||!/^\d{4}-W\d{2}$/.test(v))return;const [y,w]=v.split('-W').map(Number);const jan4=new Date(y,0,4),dow=(jan4.getDay()+6)%7;const monday=new Date(jan4);monday.setDate(jan4.getDate()-dow+(w-1)*7);semanaRef=monday;renderDashboard();}
 function fmV13WeekSync(){const input=document.getElementById('fmV13Week');if(!input)return;const ref=semanaRef instanceof Date?semanaRef:parseISO(weekKey(semanaRef));const year=new Date(ref);year.setDate(year.getDate()+4-(year.getDay()||7));const first=new Date(year.getFullYear(),0,1);const week=Math.ceil(((year-first)/86400000+1)/7);input.value=year.getFullYear()+'-W'+String(week).padStart(2,'0');}
 
@@ -3721,6 +3725,7 @@ function ajustarJornadasBase39(){
 }
 function restablecerTrabajadores(){
   if(!confirm('¿Restablecer el equipo de ejemplo? Se reemplazan tus trabajadores por los de demostración.'))return;
+  if(!MODO_RESPALDO){alert('En modo Monday importa el personal real; no se restaurarán trabajadores de ejemplo.');return;}
   TRABAJADORES=JSON.parse(JSON.stringify(TRABAJADORES_SEED)); guardar(); render();
 }
 
@@ -4369,6 +4374,7 @@ function registrarHistorialEstado(ot,nuevoEstado){
   ot.estado=nuevoEstado;
 }
 function actualizarEtapa(otId,etapaId,estado){
+  if(!MODO_RESPALDO){alert('Usa Editar OT y Guardar OT para sincronizar cambios con Monday.');editarOT(otId);return;}
   const ot=OTS.find(o=>o.id===otId); if(!ot)return;
   const e=ot.etapas.find(x=>x.id===etapaId); if(!e)return;
   const catAnterior=estCat(e.estado);
@@ -4463,7 +4469,7 @@ function autoAsignar(idx){const e=stageDraft[idx],n=Math.max(1,Number(e.personas
 function setEstadoEtapa(idx,est){ stageDraft[idx].estado=est; stageDraft[idx].avance=AVANCE[est]; previewFechas(); }
 function cambiarDisc(idx,val){ stageDraft[idx].areaId=val; if(!stageDraft[idx].nombre)stageDraft[idx].nombre=areaNombre(val); stageDraft[idx].responsables=[]; stageDraft[idx].responsableId=null; renderStageEditor(); }
 function toggleDep(idx,depId){ const arr=stageDraft[idx].dependencias||(stageDraft[idx].dependencias=[]); const p=arr.indexOf(depId); if(p>=0)arr.splice(p,1); else arr.push(depId); renderStageEditor(); }
-function agregarEtapa(){ const id='e'+(Date.now()%100000); const last=stageDraft[stageDraft.length-1]; stageDraft.push({id,nombre:'',areaId:'madera',responsableId:null,duracionHoras:8,hh:8,estado:'Pendiente',avance:0,dependencias:last?[last.id]:[]}); renderStageEditor(); }
+function agregarEtapa(){ const id='e'+(Date.now()%100000); const last=stageDraft[stageDraft.length-1]; stageDraft.push({id,nombre:'',areaId:'madera',responsableId:MODO_RESPALDO?(trabajadoresDeArea('madera')[0]||{}).id:null,duracionHoras:8,hh:8,estado:'Pendiente',avance:0,dependencias:last?[last.id]:[]}); renderStageEditor(); }
 function quitarEtapa(idx){ const rem=stageDraft[idx].id; stageDraft.splice(idx,1); stageDraft.forEach(e=>{e.dependencias=(e.dependencias||[]).filter(d=>d!==rem);}); renderStageEditor(); }
 function agregarNueveAreas(){
   const ids=new Set(stageDraft.map(e=>e.areaId));
@@ -4475,7 +4481,7 @@ function agregarNueveAreas(){
 }
 function autogenerarEtapas(){
   let prev=null; stageDraft=[];
-  PLANTILLA.forEach((p,i)=>{ const id='e'+(i+1); stageDraft.push({id,nombre:p.nombre,areaId:p.disc,responsableId:null,duracionHoras:8,hh:8,estado:'Pendiente',avance:0,dependencias:prev?[prev]:[]}); prev=id; });
+  (MODO_RESPALDO?PLANTILLA:PLANTILLA.filter(p=>AREA_IDS.includes(p.disc)&&p.disc!=='diseno-industrial')).forEach((p,i)=>{ const id='e'+(i+1); stageDraft.push({id,nombre:p.nombre,areaId:p.disc,responsableId:MODO_RESPALDO?(trabajadoresDeArea(p.disc)[0]||{}).id||null:null,duracionHoras:8,hh:8,estado:'Pendiente',avance:0,dependencias:prev?[prev]:[]}); prev=id; });
   renderStageEditor();
 }
 function togglePendienteProg(){
@@ -4628,6 +4634,7 @@ function avisoOT(tipo, mensaje) {
 }
 function detalleErroresOT(data){return (data.columnErrors||[]).map(e=>e.column+': '+e.error).join('\n') || 'Monday no confirmó todas las áreas.';}
 async function guardarOT() {
+  if(MODO_RESPALDO)return guardarOTLocal();
   if (guardandoOT) return;
   guardandoOT = true;
   const btn=document.getElementById('btnGuardarOT');
@@ -4640,6 +4647,7 @@ async function guardarOTInterna() {
   const ot=document.getElementById('oOT').value.trim(), cliente=document.getElementById('oCliente').value.trim(), proyecto=document.getElementById('oProyecto').value.trim();
   if(!ot||!cliente||!proyecto){alert('Completa N° OT, Cliente y Proyecto');return;}
   if(!stageDraft.length){alert('Agrega al menos una etapa (o usa Autogenerar).');return;}
+  if(!/^OT-PRUEBA-/i.test(ot)){alert('Modo piloto: usa un número OT-PRUEBA- para guardar en Monday. Para planificación local completa usa Respaldo Nicole.');return;}
   const invalida=stageDraft.find(e=>responsablesEtapa(e).some(id=>!(AREA_IDS.includes(e.areaId)?trabajadoresDeArea(e.areaId):TRABAJADORES).some(w=>w.id===id)));
   if(invalida){alert('Revisa los responsables anteriores de '+(invalida.nombre||areaNombre(invalida.areaId))+' antes de guardar.');return;}
   // Evita duplicar el mismo Nro d OT (comparación sin mayúsculas/espacios extra), salvo que
@@ -4734,6 +4742,7 @@ async function guardarOTInterna() {
 }
 const eliminacionesEnCurso = new Set();
 async function eliminarOT(id){
+  if(MODO_RESPALDO)return eliminarOTLocal(id);
   const orden = OTS.find(o => String(o.id) === String(id));
   if (!orden || eliminacionesEnCurso.has(String(id))) return false;
   const mondayId = String(orden.mondayItemId || '');
@@ -4763,6 +4772,7 @@ async function eliminarOT(id){
   }
 }
 async function eliminarDesdeModal(){
+  if(MODO_RESPALDO)return eliminarDesdeModalLocal();
   if (editId != null && await eliminarOT(editId)) cerrar('modalOT');
 }
 // Detecta OT con el mismo número (ot) repetido y deja SOLO una por número: la que tenga
@@ -4776,6 +4786,7 @@ function detectarOTsDuplicadas(){
   return Object.values(grupos).filter(g=>g.length>1);
 }
 function eliminarOTsDuplicadas(){
+  if(!MODO_RESPALDO){alert('Los duplicados de Monday deben revisarse en su tablero. No se eliminarán registros automáticamente.');return;}
   const grupos=detectarOTsDuplicadas();
   if(!grupos.length){ alert('No se encontraron OT duplicadas (mismo N° de OT repetido).'); return; }
   const resumen=grupos.map(g=>`• ${g[0].ot} — ${g.length} veces`).join('\n');
@@ -4851,6 +4862,7 @@ function setRapidoSemana(offset){
   const actual=document.getElementById('rBtnActual'),prox=document.getElementById('rBtnProx');if(actual){actual.classList.toggle('primary',offset===0);actual.textContent=offset===0?`📅 Esta semana (${fCorta(base)})`:'Esta semana';}if(prox){prox.classList.toggle('primary',offset!==0);prox.textContent=offset!==0?`📅 Próxima semana (${fCorta(base)})`:'Próxima semana';}
 }
 function guardarRapido(otro){
+  if(MODO_RESPALDO)return guardarRapidoLocal(otro);
   const cliente=document.getElementById('rCliente').value.trim();
   const proyecto=document.getElementById('rProyecto').value.trim();
   if(!cliente||!proyecto){alert('Escribe al menos Cliente y Proyecto');return;}
@@ -4863,7 +4875,16 @@ function guardarRapido(otro){
   const obj={id:Math.max(0,...OTS.map(o=>o.id))+1,ot,cliente,proyecto,estado:'Pendiente',
     prioridad:document.getElementById('rPrio').value,avance:0,fechaInicio:fecha,semana:weekKey(parseISO(fecha)),
     areas,horas:Math.round(total),etapas,notas:''};
-  OTS.push(obj); recompute(); guardar(); render();
+  cerrar('modalRapido'); abrirOT();
+  document.getElementById('oOT').value=obj.ot;
+  document.getElementById('oCliente').value=obj.cliente;
+  document.getElementById('oProyecto').value=obj.proyecto;
+  document.getElementById('oInicio').value=obj.fechaInicio;
+  document.getElementById('oPrioridad').value=obj.prioridad;
+  stageDraft=etapas.map(e=>({...e,responsableId:null,responsables:[]}));
+  renderStageEditor();
+  avisoOT('warn','Revisa las etapas y presiona Guardar OT para enviarlas a Monday.');
+  return;
   if(otro){
     // dejar listo para el siguiente, misma semana
     document.getElementById('rCliente').value='';
@@ -5496,6 +5517,7 @@ function exportar(){
 }
 function importarClick(){document.getElementById('fileInput').click();}
 function importar(ev){
+  if(MODO_RESPALDO){if(!confirm('Importar respaldo completo en modo local? Se reemplazarán únicamente los datos de este modo.')){ev.target.value='';return;}return importarRespaldoCompleto(ev);}
   const file=ev.target.files[0]; ev.target.value=''; if(!file)return;
   const r=new FileReader();
   r.onerror=()=>alert('No se pudo leer el archivo.');
@@ -5536,7 +5558,7 @@ function importar(ev){
       const tareasNuevas=importarDiseno?d.tareasDiseno.filter(t=>mapa.has(t.workerId)&&/^\d{4}-\d{2}-\d{2}$/.test(t.fecha)&&Number.isFinite(Number(t.horas))&&Number(t.horas)>=0).map(t=>({...t,workerId:mapa.get(t.workerId),horas:Number(t.horas),titulo:String(t.titulo||'').replace(/[<>]/g,''),ot:String(t.ot||'').replace(/[<>]/g,'')})):null;
       TRABAJADORES=nuevos; ausenciasTrabajador=nuevasAusencias;
       if(tareasNuevas)TAREAS_DISENO=tareasNuevas;
-      localStorage.setItem('pp_personal_importado','1');
+      almacenamientoFM.setItem('pp_personal_importado','1');
       if(d.feriadosFecha&&typeof d.feriadosFecha==='object'&&!Array.isArray(d.feriadosFecha))FERIADOS_FECHA={...FERIADOS_FECHA,...d.feriadosFecha};
       guardar();render();
       alert(`Personal importado: ${nuevos.length} trabajadores. Las OT no fueron reemplazadas.${pendientes?' Revisa los responsables antiguos antes de editar esas etapas.':''}`);
@@ -5812,6 +5834,96 @@ function render(){
   safe(guardar,'guardar');
 }
 
+function guardarOTLocal(){
+  const ot=document.getElementById('oOT').value.trim(), cliente=document.getElementById('oCliente').value.trim(), proyecto=document.getElementById('oProyecto').value.trim();
+  if(!ot||!cliente||!proyecto){alert('Completa N° OT, Cliente y Proyecto');return;}
+  if(!stageDraft.length){alert('Agrega al menos una etapa (o usa Autogenerar).');return;}
+  // Evita duplicar el mismo N° de OT (comparación sin mayúsculas/espacios extra), salvo que
+  // sea la misma OT que se está editando.
+  const otNorm=ot.toLowerCase();
+  const yaExiste=OTS.some(o=>o.id!==editId&&(o.ot||'').trim().toLowerCase()===otNorm);
+  if(yaExiste){alert(`Ya existe una OT con el número "${ot}". Revisa el listado de Proyectos: si es un caso nuevo, usa otro número; si es la misma OT, ábrela desde ahí en vez de crear una nueva.`);return;}
+  // Sella fechaInicioReal/fechaFinReal en el draft comparando contra las etapas previas guardadas
+  // (mismo criterio que actualizarEtapa, para que el editor del modal no sea un camino distinto).
+  {
+    const otPrev=editId?OTS.find(o=>o.id===editId):null;
+    const etapasPrev=otPrev?otPrev.etapas:[];
+    stageDraft.forEach(eNueva=>{
+      const eAnterior=etapasPrev.find(x=>x.id===eNueva.id);
+      const catAnterior=eAnterior?estCat(eAnterior.estado):null;
+      if(eAnterior){ if(eAnterior.fechaInicioReal)eNueva.fechaInicioReal=eAnterior.fechaInicioReal; if(eAnterior.fechaFinReal)eNueva.fechaFinReal=eAnterior.fechaFinReal; }
+      sellarTransicionEtapa(eNueva,catAnterior);
+    });
+  }
+  const fi=document.getElementById('oInicio').value||weekKey(new Date());
+  const estadoNuevo=document.getElementById('oEstado').value;
+  // reconstruir areas{} desde etapas para compatibilidad
+  const areas={}; stageDraft.forEach(e=>{ if(e.areaId&&AREA_IDS.includes(e.areaId))areas[e.areaId]=(areas[e.areaId]||0)+(e.hh||0); });
+  const horas=stageDraft.reduce((s,e)=>s+(e.hh||0),0);
+  const fechaIngreso=document.getElementById('oIngreso').value||fi; // fijada al crear (abrirOT), no se pisa al editar (input disabled)
+  const fechaEntrega=document.getElementById('oEntrega').value||''; // si queda vacío, programar() la respalda con fechaTermino
+  const tipoEntrega=document.getElementById('oTipoEntrega').value||'Entrega';
+  const pendienteProgramacion=document.getElementById('oPendienteProg').checked;
+  const holguraVal=document.getElementById('oHolgura').value;
+  const obj={ot,cliente,proyecto,estado:estadoNuevo,prioridad:document.getElementById('oPrioridad').value,
+    avance:parseInt(document.getElementById('oAvance').value)||0,fechaInicio:fi,semana:weekKey(parseISO(fi)),
+    fechaIngreso,fechaEntrega,tipoEntrega,pendienteProgramacion,
+    areas,horas:Math.round(horas),etapas:JSON.parse(JSON.stringify(stageDraft)),notas:document.getElementById('oNotas').value.trim(),materiales:document.getElementById('oMateriales').value};
+  if(holguraVal!=='') obj.holguraEntreAreas=parseInt(holguraVal); // si queda vacío, no se guarda: usa la holgura general
+  if(editId){
+    const i=OTS.findIndex(o=>o.id===editId); const prev=OTS[i]||{};
+    obj.id=editId;
+    obj.historial=prev.historial?JSON.parse(JSON.stringify(prev.historial)):[];
+    const ultimo=obj.historial[obj.historial.length-1];
+    if(!ultimo||ultimo.estado!==estadoNuevo) obj.historial.push({estado:estadoNuevo,fecha:fISO(new Date())});
+    OTS[i]=obj;
+  }
+  else{obj.id=Math.max(0,...OTS.map(o=>o.id))+1;obj.historial=[{estado:estadoNuevo,fecha:fi}];OTS.push(obj);}
+  guardar(); cerrar('modalOT'); render();
+}
+function eliminarOTLocal(id){if(!confirm('¿Eliminar esta OT?'))return;OTS=OTS.filter(o=>o.id!==id);guardar();render();}
+function eliminarDesdeModalLocal(){if(editId!=null){if(!confirm('¿Eliminar esta OT?'))return;OTS=OTS.filter(o=>o.id!==editId);guardar();cerrar('modalOT');render();}}
+
+
+function guardarRapidoLocal(otro){
+  const cliente=document.getElementById('rCliente').value.trim();
+  const proyecto=document.getElementById('rProyecto').value.trim();
+  if(!cliente||!proyecto){alert('Escribe al menos Cliente y Proyecto');return;}
+  const areas={}; let total=0;
+  document.querySelectorAll('.rapInp').forEach(el=>{const h=parseFloat(el.value)||0;if(h>0){areas[el.dataset.a]=h;total+=h;}});
+  if(!total){alert('Marca horas en al menos un área');return;}
+  const ot=(document.getElementById('rOT').value.trim())||proximoNumeroOT();
+  const fecha=document.getElementById('rFecha').value||weekKey(new Date());
+  const etapas=etapasDesdeAreas(areas);
+  const obj={id:Math.max(0,...OTS.map(o=>o.id))+1,ot,cliente,proyecto,estado:'Pendiente',
+    prioridad:document.getElementById('rPrio').value,avance:0,fechaInicio:fecha,semana:weekKey(parseISO(fecha)),
+    areas,horas:Math.round(total),etapas,notas:''};
+  OTS.push(obj); recompute(); guardar(); render();
+  if(otro){
+    // dejar listo para el siguiente, misma semana
+    document.getElementById('rCliente').value='';
+    document.getElementById('rProyecto').value='';
+    document.getElementById('rOT').value='';
+    document.getElementById('rOT').placeholder=proximoNumeroOT()+' (se genera solo)';
+    document.querySelectorAll('.rapInp').forEach(el=>el.value=0);
+    document.getElementById('rMsg').textContent=`✓ ${ot} agregada`;
+    document.getElementById('rCliente').focus();
+  } else {
+    cerrar('modalRapido');
+  }
+}
+
+/* ============================================================
+   MÓDULO 18 · SIMULADOR
+   ============================================================ */
+
+function importarRespaldoCompleto(ev){
+  const file=ev.target.files[0];if(!file)return;const r=new FileReader();
+  r.onload=e=>{try{const d=JSON.parse(e.target.result);if(d.ots)OTS=d.ots;if(d.capacidadSemanal)capacidadSemanal=d.capacidadSemanal;if(d.feriadosSemanal)feriadosSemanal=d.feriadosSemanal;if(d.feriadosFecha)FERIADOS_FECHA=d.feriadosFecha;if(d.tareasDiseno)TAREAS_DISENO=d.tareasDiseno;if(d.trabajadores)TRABAJADORES=d.trabajadores;if(d.salidas)SALIDAS=d.salidas;if(d.ausenciasTrabajador)ausenciasTrabajador=d.ausenciasTrabajador;if(d.actividadesApoyo)ACTIVIDADES_APOYO=d.actividadesApoyo;if(Array.isArray(d.incidenciasPersonal))INCIDENCIAS_PERSONAL=d.incidenciasPersonal;if(Array.isArray(d.planVerano))PLAN_VERANO=d.planVerano;if(d.historialSemanal)historialSemanal=d.historialSemanal;if(d.acuerdosReunion)ACUERDOS_REUNION=d.acuerdosReunion;if(Array.isArray(d.horasExtras))HORAS_EXTRAS=d.horasExtras;if(Array.isArray(d.urgencias))URGENCIAS=d.urgencias;unificarEmplaqueImpresionGrafica();OTS.forEach(migrarOT);OTS.forEach(limpiarDisenoGrafico);SALIDAS.forEach(migrarSalida);guardar();render();alert('Datos importados correctamente.');}catch(err){alert('Archivo inválido.');}};
+  r.readAsText(file); ev.target.value='';
+}
+
+
 /* INIT */
 const optAreas='<option value="">Todas las áreas</option>'+AREAS.map(a=>`<option value="${a.id}">${a.nombre}</option>`).join('');
 document.getElementById('fArea').innerHTML=optAreas;
@@ -5822,6 +5934,16 @@ const optEst='<option value="">Todos los estados</option>'+ESTADOS.map(e=>`<opti
 ['modalOT','modalDisp','modalSim','modalTarea','modalTrab','modalRapido'].forEach(id=>document.getElementById(id).addEventListener('click',e=>{if(e.target.id===id)cerrar(id);}));
 document.getElementById('oInicio').addEventListener('change',previewFechas);
 document.getElementById('oEstado').addEventListener('change',function(){document.getElementById('oFlujo').innerHTML=renderFlujoOT({estado:this.value});});
+function cambiarModoFM(){
+  if(guardandoOT||document.querySelector('.modal.show')){alert('Cierra los formularios antes de cambiar de modo.');return;}
+  if(location.protocol==='file:'){alert('Abre la versión de Vercel para conectar Monday.');return;}
+  if(!confirm('Cambiar de modo? Los datos del respaldo y Monday se almacenan por separado.'))return;
+  const u=new URL(location.href);if(MODO_RESPALDO)u.searchParams.delete('modo');else u.searchParams.set('modo','respaldo');location.href=u.href;
+}
+const modoNota=document.createElement('div');modoNota.className='note info';modoNota.id='fmModoNota';modoNota.textContent=MODO_RESPALDO?'Modo respaldo Nicole: importación completa, planificación local. No escribe en Monday.':'Modo Monday: OT sincronizadas; personal y planificación detallada locales. Importa el personal de Nicole. Las OT sin detalle no aportan carga individual comprobada.';
+document.querySelector('.main .container header').after(modoNota);
+document.getElementById('fmModoBtn').textContent=MODO_RESPALDO?'Volver a Monday':'Respaldo Nicole';
+if(MODO_RESPALDO){document.querySelector('button[onclick="importarClick()"]').textContent='📂 Importar';document.getElementById('oFlow').closest('.fg').hidden=true;}
 cargar(); nuevaActividadApoyo(); render();
 
            // ==========================================
@@ -5832,6 +5954,7 @@ cargar(); nuevaActividadApoyo(); render();
 
 let sincronizandoMonday=false;
 async function inyectarDatosMonday() {
+    if(MODO_RESPALDO)return;
     if(sincronizandoMonday || guardandoOT || eliminacionesEnCurso.size || document.getElementById('modalOT').classList.contains('show')) return;
     sincronizandoMonday=true;
     console.log("Conectando al backend de Monday...");
@@ -5976,7 +6099,7 @@ async function inyectarDatosMonday() {
 
             const estadosMonday = {
                 'Listo': 'Terminado',
-                'En curso': 'En proceso',
+                'En curso': 'En Proceso',
                 'Detenido': 'Detenido'
             };
             return {
@@ -5987,9 +6110,7 @@ async function inyectarDatosMonday() {
                 estado: estadosMonday[estadoMonday] || estadoMonday,
                 cliente: getColText(item, 'lookup_mm2v7fh9') || 'Sin cliente',
                 proyecto:
-                    getColText(item, 'lookup_mm2v87ck') ||
-                    nombre.split('/')[0] ||
-                    'Sin proyecto',
+                    (nombre.includes('/') ? nombre.split('/').slice(1).join('/').trim() : nombre) || 'Sin proyecto',
                 detalle:
                     getColText(item, 'long_text_mm3cy4qe') ||
                     'General',
@@ -6001,6 +6122,8 @@ async function inyectarDatosMonday() {
                 // El HTML de Nicole lee estas variables internas para dibujar la tabla
                 fechaInicio: fechas.inicio,
                 fechaTermino: fechas.termino,
+                sinDetalleMonday: true,
+                pendienteProgramacion: !fechas.inicio,
                 
                 // Otros datos
                 prioridad: getColText(item, 'lookup_mm38aez3') || 'Media',
@@ -6033,33 +6156,6 @@ async function inyectarDatosMonday() {
         });
         OTS.forEach(migrarOT);
         guardar(); render();
-
-        if (!localStorage.getItem('pp_trabajadores')) {
-            localStorage.setItem(
-                'pp_trabajadores',
-                JSON.stringify([
-                    {
-                        id: 't1',
-                        nombre: 'General',
-                        area: 'general',
-                        hh: 40
-                    }
-                ])
-            );
-        }
-
-        if (!localStorage.getItem('pp_areas')) {
-            localStorage.setItem(
-                'pp_areas',
-                JSON.stringify([
-                    {
-                        id: 'general',
-                        nombre: 'General',
-                        color: '#5B3A87'
-                    }
-                ])
-            );
-        }
 
         console.log(
             `Se inyectaron ${otsTransformadas.length} órdenes desde Monday.`
