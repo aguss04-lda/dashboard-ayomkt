@@ -181,38 +181,37 @@ export default async function handler(req, res) {
 
       // Duración de planificación
 
-      let duracion =
-        ot?.duracionPlanificacion ??
-        ot?.duracion ??
-        ot?.horas;
+      const diasLaborales = new Set();
 
-      if (duracion == null && Array.isArray(ot?.etapas)) {
-        duracion = ot.etapas.reduce(
-          (sum, etapa) => sum + Number(etapa.hh || 0),
-          0
-        );
+      if (Array.isArray(ot?.etapas)) {
+        for (const etapa of ot.etapas) {
+          if (etapa._dias) {
+            for (const fecha of Object.keys(etapa._dias)) {
+              diasLaborales.add(fecha);
+            }
+          }
+        }
       }
 
-      if (
-        duracion == null &&
-        ot?.areas &&
-        typeof ot.areas === 'object'
-      ) {
-        duracion = Object.values(ot.areas).reduce(
-          (sum, value) => sum + Number(value || 0),
-          0
-        );
+      let duracion = diasLaborales.size;
+
+      // Respaldo si no existen fechas calculadas
+      if (duracion === 0) {
+        const horas = Array.isArray(ot?.etapas)
+          ? ot.etapas.reduce(
+              (sum, etapa) => sum + Number(etapa.hh || 0),
+              0
+            )
+          : Number(ot?.horas || 0);
+
+        duracion = Math.ceil(horas / 8);
       }
 
-      if (duracion != null && duracion !== '') {
-        updates.push({
-          columnId: 'duraci_n',
-          columnName: 'Duración Planificación',
-          value: String(duracion)
-            .replace(/[^0-9.,-]/g, '')
-            .replace(',', '.')
-        });
-      }
+      updates.push({
+        columnId: 'duraci_n',
+        columnName: 'Duración Planificación',
+        value: String(duracion)
+      });
 
       const updatedColumns = [];
       const columnErrors = [];
