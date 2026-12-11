@@ -643,6 +643,7 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
       <button class="primary" onclick="abrirOT()">+ Nueva OT</button>
       <button class="accent" onclick="abrirRapido()">⚡ Carga rápida</button>
       <button onclick="abrirSimulador()">🔍 Simulador</button>
+      <button onclick="abrirConsultaMonday()">☁ Consultar Monday</button>
       <button onclick="exportar()">📥 Exportar</button>
       <button onclick="importarClick()">📂 Importar</button>
       <button onclick="eliminarOTsDuplicadas()" title="Busca OT con el mismo número repetido y deja solo la versión más completa de cada una">🧹 Quitar OT duplicadas</button>
@@ -5614,6 +5615,72 @@ const optEst='<option value="">Todos los estados</option>'+ESTADOS.map(e=>`<opti
 document.getElementById('oInicio').addEventListener('change',previewFechas);
 document.getElementById('oEstado').addEventListener('change',function(){document.getElementById('oFlujo').innerHTML=renderFlujoOT({estado:this.value});});
 cargar(); nuevaActividadApoyo(); render();
+</script>
+
+<dialog id="consultaMondayDialog" style="width:min(1050px,94vw);max-height:85vh;border:1px solid var(--line);border-radius:14px;padding:20px;color:var(--ink);background:var(--surface)">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <h2 style="margin:0;font-size:20px">Órdenes de Monday</h2>
+    <button type="button" onclick="document.getElementById('consultaMondayDialog').close()">Cerrar ×</button>
+  </div>
+  <p style="color:var(--ink-soft)">Consulta de solo lectura. No modifica las OT, trabajadores ni planificación local.</p>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <input id="consultaMondayFiltro" type="text" placeholder="Buscar OT, cliente o proyecto" oninput="pintarConsultaMonday()" style="flex:1;min-width:180px">
+    <button id="consultaMondayActualizar" type="button" onclick="cargarConsultaMonday()">Actualizar</button>
+  </div>
+  <p id="consultaMondayEstado" role="status" aria-live="polite"></p>
+  <div class="data-table" style="max-height:55vh;overflow:auto">
+    <table><thead><tr><th>OT / Proyecto</th><th>Cliente</th><th>Estado</th><th>Ingreso</th></tr></thead><tbody id="consultaMondayFilas"></tbody></table>
+  </div>
+</dialog>
+
+<script>
+// Integración fase 1: consulta aislada, sin mutaciones ni cambios de almacenamiento.
+let consultaMondayItems = [];
+let consultaMondayCargando = false;
+let consultaMondayMensaje = '';
+function abrirConsultaMonday(){
+  const dialogo = document.getElementById('consultaMondayDialog');
+  if(!dialogo.open) dialogo.showModal();
+  cargarConsultaMonday();
+}
+function valorConsultaMonday(item,id){
+  return String((item.column_values || []).find(c=>c.id===id)?.text || '');
+}
+function pintarConsultaMonday(){
+  const filtro = document.getElementById('consultaMondayFiltro').value.trim().toLocaleLowerCase('es-CL');
+  const filas = document.getElementById('consultaMondayFilas');
+  const coincidencias = consultaMondayItems.filter(i=>[i.name,valorConsultaMonday(i,'lookup_mm2v7fh9'),valorConsultaMonday(i,'color_mm2v118c')].join(' ').toLocaleLowerCase('es-CL').includes(filtro));
+  const fragmento = document.createDocumentFragment();
+  for(const item of coincidencias){
+    const tr = document.createElement('tr');
+    for(const valor of [item.name,valorConsultaMonday(item,'lookup_mm2v7fh9'),valorConsultaMonday(item,'color_mm2v118c'),valorConsultaMonday(item,'date_mm2vmrax')]){
+      const td = document.createElement('td'); td.textContent = valor || '—'; tr.appendChild(td);
+    }
+    fragmento.appendChild(tr);
+  }
+  filas.replaceChildren(fragmento);
+  document.getElementById('consultaMondayEstado').textContent = consultaMondayMensaje + (consultaMondayItems.length ? ' · Mostrando '+coincidencias.length+' de '+consultaMondayItems.length : '');
+}
+async function cargarConsultaMonday(){
+  if(consultaMondayCargando) return;
+  const boton = document.getElementById('consultaMondayActualizar');
+  consultaMondayCargando = true; boton.disabled = true; boton.textContent = 'Cargando…';
+  consultaMondayMensaje = 'Cargando órdenes de Monday…'; pintarConsultaMonday();
+  const controller = new AbortController();
+  const timeout = setTimeout(()=>controller.abort(),30000);
+  try{
+    const respuesta = await fetch('/api/monday',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'list'}),signal:controller.signal});
+    const datos = await respuesta.json();
+    if(!respuesta.ok || datos.error) throw new Error(datos.error || 'HTTP '+respuesta.status);
+    if(datos.complete !== true || !Array.isArray(datos.items)) throw new Error('Respuesta incompleta de Monday');
+    consultaMondayItems = datos.items;
+    consultaMondayMensaje = 'Conectado a '+(datos.board || 'Monday')+' · '+datos.items.length+' órdenes recibidas';
+  }catch(error){
+    consultaMondayMensaje = 'No se pudo actualizar: '+(error.name==='AbortError'?'Tiempo de espera agotado':error.message)+(consultaMondayItems.length?' · Se muestran los datos de la consulta anterior':'');
+  }finally{
+    clearTimeout(timeout); consultaMondayCargando=false; boton.disabled=false; boton.textContent='Actualizar'; pintarConsultaMonday();
+  }
+}
 </script>
 </body>
 </html>
