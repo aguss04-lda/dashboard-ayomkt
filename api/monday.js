@@ -145,6 +145,7 @@ if (action === 'subitemColumns') {
 }
 
   if (action === 'create' || action === 'update') {
+    const inicioGuardado = Date.now();
     const editing = action === 'update';
     const itemName = String(ot?.ot || name || '').trim();
 
@@ -196,6 +197,8 @@ if (action === 'subitemColumns') {
         (board.columns || []).map(column => [column.id, column])
       );
 
+      const msConsultaTablero = Date.now() - inicioGuardado;
+
       // Crear la OT en Monday
 
       let item;
@@ -235,6 +238,7 @@ if (action === 'subitemColumns') {
         });
       }
 
+      const msCrearOValidar = Date.now() - inicioGuardado - msConsultaTablero;
       const updates = [];
 
       // Fecha de ingreso
@@ -325,53 +329,32 @@ const estado = ot.pendienteProgramacion
       const updatedColumns = [];
       const columnErrors = [];
 
-      // Actualizar columnas de la OT
-
+      // Actualizar las columnas principales en una sola solicitud.
+      const valoresOT = {};
+      const cambiosOT = [];
       for (const update of updates) {
         const column = columnMap.get(update.columnId);
-
         if (!column) {
-          columnErrors.push({
-            column: update.columnName,
-            columnId: update.columnId,
-            error: 'Columna no encontrada en el tablero'
-          });
-
+          columnErrors.push({column: update.columnName, columnId: update.columnId,
+            error: 'Columna no encontrada en el tablero'});
           continue;
         }
-
+        valoresOT[update.columnId] = column.type === 'date' ? {date: update.value}
+          : column.type === 'status' ? {label: update.value} : update.value;
+        cambiosOT.push(update);
+      }
+      if (cambiosOT.length) {
         try {
-          await mondayFetch(`
-            mutation (
-              $itemId: ID!,
-              $columnId: String!,
-              $value: String!
-            ) {
-              change_simple_column_value(
-                board_id: 18410545415,
-                item_id: $itemId,
-                column_id: $columnId,
-                value: $value
-              ) {
-                id
-              }
-            }
-          `, {
-            itemId: String(item.id),
-            columnId: update.columnId,
-            value: update.value
-          });
-
-          updatedColumns.push(update.columnName);
-
+          await mondayFetch(`mutation ($id: ID!, $valores: JSON!) {
+            change_multiple_column_values(board_id: 18410545415, item_id: $id, column_values: $valores) { id }
+          }`, {id: String(item.id), valores: JSON.stringify(valoresOT)});
+          updatedColumns.push(...cambiosOT.map(c => c.columnName));
         } catch (error) {
-          columnErrors.push({
-            column: update.columnName,
-            columnId: update.columnId,
-            error: error.message
-          });
+          for (const c of cambiosOT) columnErrors.push({column: c.columnName, columnId: c.columnId, error: error.message});
         }
       }
+
+      const msColumnasOT = Date.now() - inicioGuardado - msConsultaTablero - msCrearOValidar;
 
       // Actualizar subelementos existentes sin duplicarlos
 
@@ -456,7 +439,11 @@ const estado = ot.pendienteProgramacion
         return {registros, grupo, columnas: b.columns};
       };
       const buscarCapacidad = async (nombre, semana) => {
-        if (!capacidad) capacidad = await cargarCapacidad();
+        if (!capacidad) {
+          const precarga = await capacidadPendiente;
+          if (precarga.error) throw precarga.error;
+          capacidad = precarga.datos || await cargarCapacidad();
+        }
         const texto = (r, id) => r.column_values.find(c => c.id === id)?.text;
         const coincidencias = capacidad.registros.filter(r =>
           r.group.id === capacidad.grupo.id && !/demo/i.test(r.name) &&
@@ -495,6 +482,14 @@ const estado = ot.pendienteProgramacion
         ]});
         return String(nuevo.id);
       };
+      // Precargar capacidad mientras Monday genera los subelementos.
+      // Capturar el error para evitar promesas rechazadas sin manejar.
+      const necesitaCapacidad = !ot.pendienteProgramacion &&
+        [...areas.values()].some(a => a.horas > 0 && a.semanas.size === 1);
+      const capacidadPendiente = necesitaCapacidad
+        ? cargarCapacidad().then(datos => ({datos}), error => ({error}))
+        : Promise.resolve({});
+
       // Consultar todas las áreas juntas; esperar la automatización solo al crear.
       let existentes = [];
       for (let intento = 0; intento < (editing ? 1 : 8); intento++) {
@@ -582,6 +577,13 @@ const estado = ot.pendienteProgramacion
         subitems,
         updatedColumns,
         columnErrors,
+        tiemposMs: {
+          consultaTablero: msConsultaTablero,
+          crearOValidar: msCrearOValidar,
+          columnasOT: msColumnasOT,
+          subitemsYCapacidad: Date.now() - inicioGuardado - msConsultaTablero - msCrearOValidar - msColumnasOT,
+          total: Date.now() - inicioGuardado
+        },
         board: board.name,
         lookupColumns: {
           cliente: 'lookup_mm2v7fh9',
