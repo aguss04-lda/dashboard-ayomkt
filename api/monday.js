@@ -65,6 +65,41 @@ export default async function handler(req, res) {
     }
   }
 
+
+if (action === 'subitemColumns') {
+  try {
+    const resultado = await mondayFetch(`
+      query {
+        boards(ids: [18410545417]) {
+          id
+          name
+          columns {
+            id
+            title
+            type
+            settings
+          }
+        }
+      }
+    `);
+
+    const board = resultado.data?.boards?.[0];
+
+    if (!board) {
+      return res.status(404).json({
+        error: 'No se encontró el tablero de subelementos'
+      });
+    }
+
+    return res.status(200).json(board);
+
+  } catch (error) {
+    return res.status(500).json({
+      error: error.message
+    });
+  }
+}
+
   if (action === 'capacidad') {
   try {
     const resultado = await mondayFetch(`
