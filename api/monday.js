@@ -443,62 +443,61 @@ export default async function handler(req, res) {
         ]});
         return String(nuevo.id);
       };
+      // Consultar todas las áreas juntas; esperar la automatización solo al crear.
+      let existentes = [];
+      for (let intento = 0; intento < (editing ? 1 : 8); intento++) {
+        const r = await mondayFetch(`query ($parentId: ID!) {
+          items(ids: [$parentId]) { subitems { id name } }
+        }`, {parentId: String(item.id)});
+        existentes = r.data.items[0]?.subitems || [];
+        if ([...areas.values()].every(a => existentes.some(s => normal(s.name) === normal(a.nombre)))) break;
+        if (!editing && intento < 7) await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+      // Resolver capacidad secuencialmente para conservar la reutilización de registros.
+      const tareas = [];
       for (const area of areas.values()) {
         try {
-          let subitem;
-          for (let intento = 0; intento < 8; intento++) {
-            const r = await mondayFetch(`query ($parentId: ID!) {
-              items(ids: [$parentId]) { subitems { id name } }
-            }`, {parentId: String(item.id)});
-            const encontrados = (r.data.items[0]?.subitems || []).filter(s => normal(s.name) === normal(area.nombre));
-            if (encontrados.length > 1) throw new Error('Área duplicada: ' + area.nombre);
-            subitem = encontrados[0];
-            if (subitem) break;
-            if (intento < 7) await new Promise(resolve => setTimeout(resolve, 1000));
-          }
+          const encontrados = existentes.filter(s => normal(s.name) === normal(area.nombre));
+          if (encontrados.length > 1) throw new Error('Área duplicada: ' + area.nombre);
+          const subitem = encontrados[0];
           if (!subitem) throw new Error('No se encontró el área: ' + area.nombre);
-          await mondayFetch(`mutation ($id: ID!, $valor: String!) {
-            change_simple_column_value(board_id: 18410545417, item_id: $id, column_id: "numeric_mm38bfgx", value: $valor) { id }
-          }`, {id: String(subitem.id), valor: String(area.horas)});
-          subitems.push(subitem);
-          // Sincronizar cronograma con las fechas calculadas por Nicole.
-          if (!ot.pendienteProgramacion && area.horas > 0) {
-            try {
-              const fechas = [...area.fechas].sort();
-              if (!fechas.length) throw new Error('Faltan fechas programadas');
-              await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
-                change_multiple_column_values(board_id: 18410545417, item_id: $id, column_values: $valor) { id }
-              }`, {
-                id: String(subitem.id),
-                valor: JSON.stringify({timerange_mm4115x2: {from: fechas[0], to: fechas[fechas.length - 1]}})
-              });
-            } catch (error) {
-              columnErrors.push({column: 'Cronograma ' + area.nombre, columnId: 'timerange_mm4115x2', error: error.message});
-            }
-          }
-
+          const valores = {numeric_mm38bfgx: String(area.horas)};
           if (ot.pendienteProgramacion || area.horas <= 0) {
             if (editing) {
-              await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
-                change_multiple_column_values(board_id: 18410545417, item_id: $id, column_values: $valor) { id }
-              }`, {id:String(subitem.id), valor:JSON.stringify({timerange_mm4115x2: null})});
-              await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
-                change_column_value(board_id: 18410545417, item_id: $id, column_id: "board_relation_mm72nwen", value: $valor) { id }
-              }`, {id:String(subitem.id), valor:JSON.stringify({item_ids:[]})});
+              valores.timerange_mm4115x2 = null;
+              valores.board_relation_mm72nwen = {item_ids: []};
             }
-            continue;
+          } else {
+            const fechas = [...area.fechas].sort();
+            if (fechas.length) valores.timerange_mm4115x2 = {from: fechas[0], to: fechas[fechas.length - 1]};
+            else columnErrors.push({column: 'Cronograma ' + area.nombre, columnId: 'timerange_mm4115x2', error: 'Faltan fechas programadas'});
+            try {
+              if (!area.semanas.size) throw new Error('Faltan fechas programadas para ' + area.nombre);
+              if (area.semanas.size > 1) throw new Error('Asignación multisemana pendiente de validar carga: ' + area.nombre);
+              const ids = [];
+              for (const semana of area.semanas.values()) ids.push(await buscarCapacidad(area.nombre, semana));
+              valores.board_relation_mm72nwen = {item_ids: ids.map(Number)};
+            } catch (error) {
+              columnErrors.push({column: 'Subelemento / capacidad ' + area.nombre, error: error.message});
+            }
           }
-          if (!area.semanas.size) throw new Error('Faltan fechas programadas para ' + area.nombre);
-          // No vincular varias semanas hasta verificar que Monday no duplique las HH.
-          if (area.semanas.size > 1) throw new Error('Asignación multisemana pendiente de validar carga: ' + area.nombre);
-          const ids = [];
-          for (const semana of area.semanas.values()) ids.push(await buscarCapacidad(area.nombre, semana));
-          await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
-            change_column_value(board_id: 18410545417, item_id: $id, column_id: "board_relation_mm72nwen", value: $valor) { id }
-          }`, {id: String(subitem.id), valor: JSON.stringify({item_ids: ids.map(Number)})});
+          tareas.push({area, subitem, valores});
         } catch (error) {
           columnErrors.push({column: 'Subelemento / capacidad ' + area.nombre, error: error.message});
         }
+      }
+      // Una escritura por área, con concurrencia limitada a tres solicitudes.
+      for (let i = 0; i < tareas.length; i += 3) {
+        await Promise.all(tareas.slice(i, i + 3).map(async ({area, subitem, valores}) => {
+          try {
+            await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
+              change_multiple_column_values(board_id: 18410545417, item_id: $id, column_values: $valor) { id }
+            }`, {id: String(subitem.id), valor: JSON.stringify(valores)});
+            subitems.push(subitem);
+          } catch (error) {
+            columnErrors.push({column: 'Subelemento / capacidad ' + area.nombre, error: error.message});
+          }
+        }));
       }
 
       return res.status(200).json({
