@@ -1239,6 +1239,7 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
 <div id="modalOT" class="modal"><div class="modal-content wide">
   <div class="modal-header">📋 Orden de Trabajo</div>
   <div class="modal-sub">Define el proyecto, sus áreas y las etapas con dependencias. Las fechas se recalculan solas.</div>
+  <div class="fg"><label>Flow proyectos (consulta Monday)</label><button type="button" onclick="cargarFlowProyectos()">Consultar proyectos de Monday</button><select id="oFlow" onchange="seleccionarFlowProyecto(this.value)" style="margin-top:6px"><option value="">Sin proyecto seleccionado</option></select><small id="oFlowInfo" style="display:block;color:var(--ink-soft)">Consulta de referencia; no modifica Flow proyectos.</small></div>
   <div class="fg-row" style="grid-template-columns:1fr 1fr 1fr">
     <div class="fg"><label>N° OT</label><input type="text" id="oOT" placeholder="OT-2026-XXX"></div>
     <div class="fg"><label>Cliente</label><input type="text" id="oCliente" placeholder="Cliente"></div>
@@ -1285,6 +1286,7 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
     <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
       <button onclick="agregarEtapa()">+ Agregar etapa</button>
       <button onclick="autogenerarEtapas()">⚡ Autogenerar desde áreas típicas</button>
+        <button type="button" onclick="agregarNueveAreas()">+ 9 áreas de producción</button>
     </div>
   </div>
 
@@ -1694,7 +1696,7 @@ function cargar(){
   unificarEmplaqueImpresionGrafica();
   OTS.forEach(migrarOT);
   OTS.forEach(limpiarDisenoGrafico);
-  if(!TAREAS_DISENO.length) sembrarDiseno();
+  if(!TAREAS_DISENO.length && !localStorage.getItem('pp_personal_importado')) sembrarDiseno();
   SALIDAS.forEach(migrarSalida);
   congelarSemanasCerradas();
 }
@@ -4461,11 +4463,19 @@ function autoAsignar(idx){const e=stageDraft[idx],n=Math.max(1,Number(e.personas
 function setEstadoEtapa(idx,est){ stageDraft[idx].estado=est; stageDraft[idx].avance=AVANCE[est]; previewFechas(); }
 function cambiarDisc(idx,val){ stageDraft[idx].areaId=val; if(!stageDraft[idx].nombre)stageDraft[idx].nombre=areaNombre(val); stageDraft[idx].responsables=[]; stageDraft[idx].responsableId=null; renderStageEditor(); }
 function toggleDep(idx,depId){ const arr=stageDraft[idx].dependencias||(stageDraft[idx].dependencias=[]); const p=arr.indexOf(depId); if(p>=0)arr.splice(p,1); else arr.push(depId); renderStageEditor(); }
-function agregarEtapa(){ const id='e'+(Date.now()%100000); const last=stageDraft[stageDraft.length-1]; stageDraft.push({id,nombre:'',areaId:'madera',responsableId:(trabajadoresDeArea('madera')[0]||{}).id,duracionHoras:8,hh:8,estado:'Pendiente',avance:0,dependencias:last?[last.id]:[]}); renderStageEditor(); }
+function agregarEtapa(){ const id='e'+(Date.now()%100000); const last=stageDraft[stageDraft.length-1]; stageDraft.push({id,nombre:'',areaId:'madera',responsableId:null,duracionHoras:8,hh:8,estado:'Pendiente',avance:0,dependencias:last?[last.id]:[]}); renderStageEditor(); }
 function quitarEtapa(idx){ const rem=stageDraft[idx].id; stageDraft.splice(idx,1); stageDraft.forEach(e=>{e.dependencias=(e.dependencias||[]).filter(d=>d!==rem);}); renderStageEditor(); }
+function agregarNueveAreas(){
+  const ids=new Set(stageDraft.map(e=>e.areaId));
+  for(const a of AREAS.filter(a=>a.id!=='diseno-industrial')){
+    if(ids.has(a.id))continue;
+    stageDraft.push({id:'e'+Date.now()+'_'+a.id,nombre:a.nombre,areaId:a.id,hh:8,personas:1,responsables:[],responsableId:null,estado:'Pendiente',avance:0,dependencias:[]});
+  }
+  renderStageEditor();
+}
 function autogenerarEtapas(){
   let prev=null; stageDraft=[];
-  PLANTILLA.forEach((p,i)=>{ const id='e'+(i+1); stageDraft.push({id,nombre:p.nombre,areaId:p.disc,responsableId:(trabajadoresDeArea(p.disc)[0]||{}).id||null,duracionHoras:8,hh:8,estado:'Pendiente',avance:0,dependencias:prev?[prev]:[]}); prev=id; });
+  PLANTILLA.forEach((p,i)=>{ const id='e'+(i+1); stageDraft.push({id,nombre:p.nombre,areaId:p.disc,responsableId:null,duracionHoras:8,hh:8,estado:'Pendiente',avance:0,dependencias:prev?[prev]:[]}); prev=id; });
   renderStageEditor();
 }
 function togglePendienteProg(){
@@ -4527,7 +4537,17 @@ function previewFechas(){
   });
   safe(renderAdvertenciaCapacidad,'Advertencia de capacidad');
 }
+let flowProyectos=[];
+async function cargarFlowProyectos(){
+ const info=document.getElementById('oFlowInfo'), sel=document.getElementById('oFlow');
+ info.textContent='Cargando proyectos...';
+ try{const r=await fetch('/api/monday',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'flowProjects'})});const d=await r.json();if(!r.ok||!Array.isArray(d.items))throw new Error(d.error||'Respuesta inválida');flowProyectos=d.items;
+ sel.replaceChildren(new Option('Sin proyecto seleccionado',''));for(const item of flowProyectos)sel.add(new Option(item.name,String(item.id)));info.textContent=flowProyectos.length+' proyectos disponibles. Selección de referencia, sin cambios en Monday.';
+ }catch(e){info.textContent='No se pudo consultar Flow proyectos: '+e.message;}
+}
+function seleccionarFlowProyecto(id){const p=flowProyectos.find(x=>String(x.id)===id);if(!p)return;document.getElementById('oProyecto').value=p.name;if(p.cliente)document.getElementById('oCliente').value=p.cliente;document.getElementById('oFlowInfo').textContent='Proyecto: '+p.name+(p.fechaGantt?' · Fecha Gantt: '+p.fechaGantt:'');}
 function abrirOT(){
+  document.getElementById('oFlow').value='';
   editId=null;
   ['oOT','oCliente','oProyecto','oNotas'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('oEstado').innerHTML=estadoOptions('Pendiente'); document.getElementById('oPrioridad').value='Media';
@@ -4543,6 +4563,7 @@ function abrirOT(){
   show('modalOT');
 }
 function editarOT(id){
+  document.getElementById('oFlow').value='';
   const ot=OTS.find(o=>o.id===id); if(!ot)return;
   editId=id;
   document.getElementById('oOT').value=ot.ot; document.getElementById('oCliente').value=ot.cliente;
@@ -4687,7 +4708,16 @@ async function guardarOTInterna() {
     try {
       programar(obj);
 
-      const data = await crearItemEnMonday(obj);
+      let data = await crearItemEnMonday(obj);
+      if(/^OT-PRUEBA-/i.test(obj.ot) && data.item?.id && data.columnErrors?.length && data.columnErrors.every(e=>String(e.error).includes('No se encontró el área:'))){
+        document.getElementById('btnGuardarOT').textContent='Cargando... completando áreas en Monday';
+        try{
+          const retry=await fetch('/api/monday',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'update',itemId:String(data.item.id),previousName:obj.ot,ot:obj,reintentoCreacion:true})});
+          const recuperado=await retry.json();
+          if(retry.ok&&recuperado.item?.id===data.item.id)data=recuperado;
+          else if(retry.ok&&String(recuperado.item?.id)===String(data.item.id))data=recuperado;
+        }catch(err){console.warn('Reintento pendiente',err);}
+      }
       obj.mondayItemId = String(data.item.id);
       if (data.complete !== true || data.columnErrors?.length) guardadoParcial=detalleErroresOT(data);
     } catch (error) {
@@ -5502,7 +5532,11 @@ function importar(ev){
       const pendientes=OTS.reduce((n,o)=>n+(o.etapas||[]).filter(e=>responsablesEtapa(e).some(id=>!nuevosIds.has(id))).length,0);
       if(!confirm(`Importar ${nuevos.length} trabajadores y sus ausencias?\nNo se importarán ni reemplazarán las OT de Monday.\n${pendientes} etapas existentes tienen responsables que no coinciden y deberán revisarse.\nExporta un respaldo antes de continuar si necesitas conservar el equipo anterior.`))return;
       // No se reutilizan IDs de personas distintas; no se alteran etapas ni sus fechas.
+      const importarDiseno=Array.isArray(d.tareasDiseno)&&confirm('¿Importar también las tareas de diseño del respaldo? Reemplazará las tareas de diseño locales, no las OT de Monday.');
+      const tareasNuevas=importarDiseno?d.tareasDiseno.filter(t=>mapa.has(t.workerId)&&/^\d{4}-\d{2}-\d{2}$/.test(t.fecha)&&Number.isFinite(Number(t.horas))&&Number(t.horas)>=0).map(t=>({...t,workerId:mapa.get(t.workerId),horas:Number(t.horas),titulo:String(t.titulo||'').replace(/[<>]/g,''),ot:String(t.ot||'').replace(/[<>]/g,'')})):null;
       TRABAJADORES=nuevos; ausenciasTrabajador=nuevasAusencias;
+      if(tareasNuevas)TAREAS_DISENO=tareasNuevas;
+      localStorage.setItem('pp_personal_importado','1');
       if(d.feriadosFecha&&typeof d.feriadosFecha==='object'&&!Array.isArray(d.feriadosFecha))FERIADOS_FECHA={...FERIADOS_FECHA,...d.feriadosFecha};
       guardar();render();
       alert(`Personal importado: ${nuevos.length} trabajadores. Las OT no fueron reemplazadas.${pendientes?' Revisa los responsables antiguos antes de editar esas etapas.':''}`);

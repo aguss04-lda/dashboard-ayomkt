@@ -35,6 +35,18 @@ export default async function handler(req, res) {
   };
 
   const { action, name, ot } = req.body || {};
+  if (action === 'flowProjects') {
+    try {
+      const r=await mondayFetch(`query { boards(ids:[18410326274]) { columns { id title } items_page(limit:500) { cursor items { id name column_values { id text } } } } }`);
+      const b=r.data?.boards?.[0]; if(!b)throw new Error('No se encontró Flow proyectos');
+      const items=[...b.items_page.items];let cursor=b.items_page.cursor;
+      while(cursor){const page=await mondayFetch(`query ($cursor:String!) { next_items_page(cursor:$cursor,limit:500) { cursor items { id name column_values { id text } } } }`,{cursor});items.push(...page.data.next_items_page.items);cursor=page.data.next_items_page.cursor;}
+      const col=t=>b.columns.find(c=>c.title.trim().toLowerCase()===t)?.id;
+      const cliente=col('cliente'),fecha=col('fecha gantt');
+      const text=(i,id)=>i.column_values.find(c=>c.id===id)?.text||'';
+      return res.status(200).json({items:items.map(i=>({id:i.id,name:i.name,cliente:text(i,cliente),fechaGantt:text(i,fecha)}))});
+    }catch(error){return res.status(500).json({error:error.message});}
+  }
   if (action === 'delete') {
     const itemId = String(req.body?.itemId || '');
     const nombre = String(name || '').trim();
@@ -156,8 +168,8 @@ if (action === 'subitemColumns') {
     }
 
     try {
-      if (editing && (!Array.isArray(ot?.etapas) || !ot.etapas.length)) return res.status(400).json({error:'Faltan etapas'});
-      if (editing && !ot.pendienteProgramacion) {
+      if (!Array.isArray(ot?.etapas) || !ot.etapas.length) return res.status(400).json({error:'Faltan etapas'});
+      if (!ot.pendienteProgramacion) {
         // El cliente valida semanas; el servidor también verifica fechas por área antes de escribir.
         const semanas = new Map();
         for (const e of ot.etapas) {
@@ -167,7 +179,7 @@ if (action === 'subitemColumns') {
           const s = semanas.get(e.areaId) || new Set();
           for (const f of fechas) { const d = new Date(f+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()-(d.getUTCDay()||7)+1); s.add(d.toISOString().slice(0,10)); }
           semanas.set(e.areaId,s);
-          if (s.size>1) return res.status(400).json({error:'Edición multisemana pendiente de validar'});
+          if (s.size>1) return res.status(400).json({error:'Asignación multisemana pendiente de validar: ' + e.areaId});
         }
       }
       const boardResult = await mondayFetch(`
@@ -497,7 +509,7 @@ const estado = ot.pendienteProgramacion
       let existentes = [];
       const consultarSubitems = async () => {
         const r = await mondayFetch(`query ($parentId: ID!) {
-          items(ids: [$parentId]) { subitems { id name } }
+          items(ids: [$parentId]) { subitems { id name column_values(ids:["color_mm3843fh","numeric_mm38bfgx"]) { id text } } }
         }`, {parentId: String(item.id)});
         existentes = r.data.items[0]?.subitems || [];
       };
@@ -554,9 +566,10 @@ const estado = ot.pendienteProgramacion
 };
 
           // Proteger estados existentes durante las pruebas.
-          if (editing || !/^OT-PRUEBA-/i.test(itemName)) {
-            delete valores.color_mm3843fh;
-          }
+          const estadoPrevio=subitem.column_values?.find(c=>c.id==='color_mm3843fh')?.text;
+          const horasPrevias=Number(String(subitem.column_values?.find(c=>c.id==='numeric_mm38bfgx')?.text||'0').replace(',','.'));
+          const puedeIniciar=editing && tieneProgramacion && estadoPrevio==='Detenido' && horasPrevias===0;
+          if (!/^OT-PRUEBA-/i.test(itemName) || (editing && !puedeIniciar)) delete valores.color_mm3843fh;
 
           if (ot.pendienteProgramacion || area.horas <= 0) {
             valores.timerange_mm4115x2 = null;
@@ -623,6 +636,7 @@ const estado = ot.pendienteProgramacion
     }
   }
 
+  if (action && action !== 'list') return res.status(400).json({error:'Acción no reconocida'});
   // Consultar las órdenes existentes en Monday
 
   const query = `
