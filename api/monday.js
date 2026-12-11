@@ -345,21 +345,35 @@ export default async function handler(req, res) {
           normal(texto(r, 'color_mm724f5r') || '') === normal(nombre) &&
           texto(r, 'text_mm72cp80') === semana.clave);
         if (coincidencias.length > 1) throw new Error('Capacidad duplicada: ' + nombre + ' ' + semana.clave);
-        if (coincidencias.length) return String(coincidencias[0].id);
+        if (coincidencias.length) {
+          const registro = coincidencias[0];
+          if (!String(texto(registro, 'text_mm778e8x') || '').trim()) {
+            const claveVibe = `${semana.clave}|${normalizarNombre(texto(registro, 'color_mm724f5r'))}`;
+            await mondayFetch(`mutation ($id: ID!, $valor: String!) {
+              change_simple_column_value(board_id: 18430442603, item_id: $id, column_id: "text_mm778e8x", value: $valor) { id }
+            }`, {id: String(registro.id), valor: claveVibe});
+            const columna = registro.column_values.find(c => c.id === 'text_mm778e8x');
+            if (columna) columna.text = claveVibe;
+            else registro.column_values.push({id: 'text_mm778e8x', text: claveVibe});
+          }
+          return String(registro.id);
+        }
         const labels = capacidad.columnas.find(c => c.id === 'color_mm724f5r')?.settings?.labels || [];
         const etiqueta = labels.find(l => normal(l.label) === normal(nombre) && !l.is_deactivated);
         if (!etiqueta) throw new Error('Departamento no configurado en capacidad: ' + nombre);
         const valores = {
           color_mm724f5r: {label: etiqueta.label}, text_mm72cp80: semana.clave,
           numeric_mm721k9m: String(semana.anio), date_mm721ft: {date: semana.inicio},
-          date_mm72e0wb: {date: semana.fin}
+          date_mm72e0wb: {date: semana.fin},
+          text_mm778e8x: `${semana.clave}|${normalizarNombre(etiqueta.label)}`
         };
         const r = await mondayFetch(`mutation ($grupo: String!, $nombre: String!, $valores: JSON!) {
           create_item(board_id: 18430442603, group_id: $grupo, item_name: $nombre, column_values: $valores) { id name }
         }`, {grupo: capacidad.grupo.id, nombre: `[AUTO VIBE] ${semana.clave} | ${etiqueta.label}`, valores: JSON.stringify(valores)});
         const nuevo = r.data.create_item;
         capacidad.registros.push({...nuevo, group: capacidad.grupo, column_values: [
-          {id:'color_mm724f5r', text: etiqueta.label}, {id:'text_mm72cp80', text: semana.clave}
+          {id:'color_mm724f5r', text: etiqueta.label}, {id:'text_mm72cp80', text: semana.clave},
+          {id:'text_mm778e8x', text: valores.text_mm778e8x}
         ]});
         return String(nuevo.id);
       };
