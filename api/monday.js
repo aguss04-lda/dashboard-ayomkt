@@ -519,15 +519,29 @@ const estado = ot.pendienteProgramacion
             area.fechas.size > 0;
 
           const valores = {
-            numeric_mm38bfgx: String(area.horas),
-            color_mm3843fh: {
-              label: tieneProgramacion ? 'No iniciado' : 'Detenido'
-            },
-            color_mm72g95h: { label: departamentoMonday },
-            numeric_mm7yhwar: tieneProgramacion ? String(area.fechas.size) : '',
-            text_mm5be57e: tieneProgramacion && area.semanas.size === 1
-              ? [...area.semanas.keys()][0] : ''
-          };
+  numeric_mm38bfgx: String(area.horas),
+
+  long_text_mm5bpckp: {
+    text: area.horas > 0
+      ? area.nombre.toLocaleUpperCase('es-CL')
+      : ''
+  },
+
+  color_mm3843fh: {
+    label: tieneProgramacion ? 'No iniciado' : 'Detenido'
+  },
+
+  color_mm72g95h: { label: departamentoMonday },
+
+  numeric_mm7yhwar: tieneProgramacion
+    ? String(area.fechas.size)
+    : '',
+
+  text_mm5be57e:
+    tieneProgramacion && area.semanas.size === 1
+      ? [...area.semanas.keys()][0]
+      : ''
+};
 
           // Proteger estados existentes durante las pruebas.
           if (editing || !/^OT-PRUEBA-/i.test(itemName)) {
