@@ -496,7 +496,32 @@ if (action === 'subitemColumns') {
           if (encontrados.length > 1) throw new Error('Área duplicada: ' + area.nombre);
           const subitem = encontrados[0];
           if (!subitem) throw new Error('No se encontró el área: ' + area.nombre);
-          const valores = {numeric_mm38bfgx: String(area.horas)};
+          const departamentoMonday =
+  normal(area.nombre) === 'impresion y emplaque'
+    ? 'Impresión y empaque'
+    : area.nombre;
+
+const tieneProgramacion =
+  !ot.pendienteProgramacion &&
+  area.horas > 0 &&
+  area.fechas.size > 0;
+
+const valores = {
+  numeric_mm38bfgx: String(area.horas),
+
+  color_mm72g95h: {
+    label: departamentoMonday
+  },
+
+  numeric_mm7yhwar: tieneProgramacion
+    ? String(area.fechas.size)
+    : '',
+
+  text_mm5be57e:
+    tieneProgramacion && area.semanas.size === 1
+      ? [...area.semanas.keys()][0]
+      : ''
+};
           if (ot.pendienteProgramacion || area.horas <= 0) {
             if (editing) {
               valores.timerange_mm4115x2 = null;
