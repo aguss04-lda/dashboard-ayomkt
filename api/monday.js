@@ -467,10 +467,10 @@ export default async function handler(req, res) {
               const fechas = [...area.fechas].sort();
               if (!fechas.length) throw new Error('Faltan fechas programadas');
               await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
-                change_column_value(board_id: 18410545417, item_id: $id, column_id: "timerange_mm4115x2", value: $valor) { id }
+                change_multiple_column_values(board_id: 18410545417, item_id: $id, column_values: $valor) { id }
               }`, {
                 id: String(subitem.id),
-                valor: JSON.stringify({from: fechas[0], to: fechas[fechas.length - 1]})
+                valor: JSON.stringify({timerange_mm4115x2: {from: fechas[0], to: fechas[fechas.length - 1]}})
               });
             } catch (error) {
               columnErrors.push({column: 'Cronograma ' + area.nombre, columnId: 'timerange_mm4115x2', error: error.message});
@@ -480,8 +480,8 @@ export default async function handler(req, res) {
           if (ot.pendienteProgramacion || area.horas <= 0) {
             if (editing) {
               await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
-                change_column_value(board_id: 18410545417, item_id: $id, column_id: "timerange_mm4115x2", value: $valor) { id }
-              }`, {id:String(subitem.id), valor:JSON.stringify(null)});
+                change_multiple_column_values(board_id: 18410545417, item_id: $id, column_values: $valor) { id }
+              }`, {id:String(subitem.id), valor:JSON.stringify({timerange_mm4115x2: null})});
               await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
                 change_column_value(board_id: 18410545417, item_id: $id, column_id: "board_relation_mm72nwen", value: $valor) { id }
               }`, {id:String(subitem.id), valor:JSON.stringify({item_ids:[]})});
