@@ -109,7 +109,8 @@ export default async function handler(req, res) {
   }
 }
 
-  if (action === 'create') {
+  if (action === 'create' || action === 'update') {
+    const editing = action === 'update';
     const itemName = String(ot?.ot || name || '').trim();
 
     if (!itemName) {
@@ -119,6 +120,20 @@ export default async function handler(req, res) {
     }
 
     try {
+      if (editing && (!Array.isArray(ot?.etapas) || !ot.etapas.length)) return res.status(400).json({error:'Faltan etapas'});
+      if (editing && !ot.pendienteProgramacion) {
+        // El cliente valida semanas; el servidor también verifica fechas por área antes de escribir.
+        const semanas = new Map();
+        for (const e of ot.etapas) {
+          if (e.areaId === 'diseno-industrial' || !(Number(e.hh)>0)) continue;
+          const fechas = Object.keys(e._dias || {}).filter(f=>Number(e._dias[f])>0);
+          if (!fechas.length) return res.status(400).json({error:'Faltan fechas de etapa'});
+          const s = semanas.get(e.areaId) || new Set();
+          for (const f of fechas) { const d = new Date(f+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()-(d.getUTCDay()||7)+1); s.add(d.toISOString().slice(0,10)); }
+          semanas.set(e.areaId,s);
+          if (s.size>1) return res.status(400).json({error:'Edición multisemana pendiente de validar'});
+        }
+      }
       const boardResult = await mondayFetch(`
         query {
           boards(ids: [18410545415]) {
@@ -148,6 +163,19 @@ export default async function handler(req, res) {
 
       // Crear la OT en Monday
 
+      let item;
+      if (editing) {
+        const id = String(req.body?.itemId || '');
+        const previousName = String(req.body?.previousName || '');
+        if (!/^\d+$/.test(id) || !/^OT-PRUEBA-/i.test(previousName) || itemName !== previousName) {
+          return res.status(403).json({error: 'Edición piloto: solo OT-PRUEBA- y sin cambiar su número'});
+        }
+        const r = await mondayFetch(`query ($id: ID!) { items(ids: [$id]) { id name board { id } } }`, {id});
+        item = r.data?.items?.[0];
+        if (!item || item.name !== previousName || String(item.board?.id) !== '18410545415') {
+          return res.status(409).json({error: 'La OT no coincide con Monday'});
+        }
+      } else {
       const createResult = await mondayFetch(`
         mutation ($name: String!) {
           create_item(
@@ -162,7 +190,9 @@ export default async function handler(req, res) {
         name: itemName
       });
 
-      const item = createResult.data?.create_item;
+      item = createResult.data?.create_item;
+
+      }
 
       if (!item?.id) {
         return res.status(502).json({
@@ -193,7 +223,7 @@ export default async function handler(req, res) {
 
       // Estado de la OT
 
-      const estado = ot?.estado || 'Pendiente';
+      const estado = ({'En proceso':'En curso','Terminado':'Listo'})[ot?.estado] || ot?.estado || 'Pendiente';
 
       const estadosValidos = [
         'En curso',
@@ -344,6 +374,12 @@ export default async function handler(req, res) {
           area.semanas.set(semana.clave, {...semana, horas: (anterior?.horas || 0) + Number(horas)});
         }
       }
+      if (editing) {
+        for (const nombre of new Set(Object.values(equivalencias))) {
+          const clave = normal(nombre);
+          if (!areas.has(clave)) areas.set(clave,{nombre,horas:0,semanas:new Map(),fechas:new Set()});
+        }
+      }
       let capacidad = null;
       const cargarCapacidad = async () => {
         const r = await mondayFetch(`query {
@@ -441,7 +477,17 @@ export default async function handler(req, res) {
             }
           }
 
-          if (ot.pendienteProgramacion || area.horas <= 0) continue;
+          if (ot.pendienteProgramacion || area.horas <= 0) {
+            if (editing) {
+              await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
+                change_column_value(board_id: 18410545417, item_id: $id, column_id: "timerange_mm4115x2", value: $valor) { id }
+              }`, {id:String(subitem.id), valor:JSON.stringify({})});
+              await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
+                change_column_value(board_id: 18410545417, item_id: $id, column_id: "board_relation_mm72nwen", value: $valor) { id }
+              }`, {id:String(subitem.id), valor:JSON.stringify({item_ids:[]})});
+            }
+            continue;
+          }
           if (!area.semanas.size) throw new Error('Faltan fechas programadas para ' + area.nombre);
           // No vincular varias semanas hasta verificar que Monday no duplique las HH.
           if (area.semanas.size > 1) throw new Error('Asignación multisemana pendiente de validar carga: ' + area.nombre);

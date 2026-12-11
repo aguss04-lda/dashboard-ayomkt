@@ -4582,7 +4582,13 @@ async function crearItemEnMonday(ot) {
   return data.item;
 }
 
+let guardandoOT = false;
 async function guardarOT() {
+  if (guardandoOT) return;
+  guardandoOT = true;
+  try { await guardarOTInterna(); } finally { guardandoOT = false; }
+}
+async function guardarOTInterna() {
   const ot=document.getElementById('oOT').value.trim(), cliente=document.getElementById('oCliente').value.trim(), proyecto=document.getElementById('oProyecto').value.trim();
   if(!ot||!cliente||!proyecto){alert('Completa N° OT, Cliente y Proyecto');return;}
   if(!stageDraft.length){alert('Agrega al menos una etapa (o usa Autogenerar).');return;}
@@ -4625,7 +4631,23 @@ async function guardarOT() {
     obj.historial=prev.historial?JSON.parse(JSON.stringify(prev.historial)):[];
     const ultimo=obj.historial[obj.historial.length-1];
     if(!ultimo||ultimo.estado!==estadoNuevo) obj.historial.push({estado:estadoNuevo,fecha:fISO(new Date())});
-    OTS[i]=obj;
+    if (!obj.mondayItemId || !/^OT-PRUEBA-/i.test(prev.ot) || obj.ot !== prev.ot) {
+      alert('Edición piloto: solo OT-PRUEBA- vinculadas a Monday, sin cambiar el número.'); return;
+    }
+    try {
+      programar(obj);
+      const response = await fetch('/api/monday', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'update',itemId:obj.mondayItemId,previousName:prev.ot,ot:obj})
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'No se pudo actualizar');
+      if (data.columnErrors?.length) {
+        console.error('Actualización parcial en Monday',data.columnErrors);
+        alert('Monday recibió cambios parciales. Revisa F12 > Consola y vuelve a guardar para reintentar.'); return;
+      }
+      OTS[i]=obj;
+    } catch(error) { alert('Error al editar en Monday: '+error.message); return; }
   }
     else {
     obj.id = Math.max(0, ...OTS.map(o => o.id)) + 1;
@@ -5892,7 +5914,10 @@ async function inyectarDatosMonday() {
         // Puente temporal para el motor actual de Nicole.
         localStorage.setItem(
             'pp_ots',
-            JSON.stringify(otsTransformadas)
+            JSON.stringify(otsTransformadas.map(remoto => {
+                const local = OTS.find(o => String(o.mondayItemId) === remoto.mondayItemId && o.ot === remoto.ot);
+                return /^OT-PRUEBA-/i.test(remoto.ot) && local?.etapas?.length ? {...local, mondayItemId:remoto.mondayItemId} : remoto;
+            }))
         );
 
         if (!localStorage.getItem('pp_trabajadores')) {
