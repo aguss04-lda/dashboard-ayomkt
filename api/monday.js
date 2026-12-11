@@ -303,12 +303,13 @@ export default async function handler(req, res) {
         if (id === 'diseno-industrial') continue;
         const nombre = equivalencias[id] || id;
         const clave = normal(nombre);
-        if (!areas.has(clave)) areas.set(clave, {nombre, horas: 0, semanas: new Map()});
+        if (!areas.has(clave)) areas.set(clave, {nombre, horas: 0, semanas: new Map(), fechas: new Set()});
         const area = areas.get(clave);
         area.horas += Number(etapa.hh || 0);
         for (const [fecha, horas] of Object.entries(etapa._dias || {})) {
           if (!(Number(horas) > 0)) continue;
           const semana = semanaISO(fecha);
+          area.fechas.add(fecha);
           const anterior = area.semanas.get(semana.clave);
           area.semanas.set(semana.clave, {...semana, horas: (anterior?.horas || 0) + Number(horas)});
         }
@@ -394,6 +395,22 @@ export default async function handler(req, res) {
             change_simple_column_value(board_id: 18410545417, item_id: $id, column_id: "numeric_mm38bfgx", value: $valor) { id }
           }`, {id: String(subitem.id), valor: String(area.horas)});
           subitems.push(subitem);
+          // Sincronizar cronograma con las fechas calculadas por Nicole.
+          if (!ot.pendienteProgramacion && area.horas > 0) {
+            try {
+              const fechas = [...area.fechas].sort();
+              if (!fechas.length) throw new Error('Faltan fechas programadas');
+              await mondayFetch(`mutation ($id: ID!, $valor: JSON!) {
+                change_column_value(board_id: 18410545417, item_id: $id, column_id: "timerange_mm4115x2", value: $valor) { id }
+              }`, {
+                id: String(subitem.id),
+                valor: JSON.stringify({from: fechas[0], to: fechas[fechas.length - 1]})
+              });
+            } catch (error) {
+              columnErrors.push({column: 'Cronograma ' + area.nombre, columnId: 'timerange_mm4115x2', error: error.message});
+            }
+          }
+
           if (ot.pendienteProgramacion || area.horas <= 0) continue;
           if (!area.semanas.size) throw new Error('Faltan fechas programadas para ' + area.nombre);
           // No vincular varias semanas hasta verificar que Monday no duplique las HH.
