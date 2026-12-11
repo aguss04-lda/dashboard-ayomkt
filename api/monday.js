@@ -258,7 +258,21 @@ if (action === 'subitemColumns') {
 
       // Estado de la OT
 
-      const estado = ({'En proceso':'En curso','Terminado':'Listo'})[ot?.estado] || ot?.estado || 'Pendiente';
+      const mapaEstados = {
+  'Pendiente': 'Detenido',
+  'En Proceso': 'En curso',
+  'En proceso': 'En curso',
+  'Terminado': 'Listo',
+  'Bloqueado': 'Detenido',
+  'Atrasado': 'Detenido',
+  'En curso': 'En curso',
+  'Listo': 'Listo',
+  'Detenido': 'Detenido'
+};
+
+const estado = ot.pendienteProgramacion
+  ? 'Detenido'
+  : mapaEstados[ot.estado] || 'Detenido';
 
       const estadosValidos = [
         'En curso',
@@ -379,7 +393,10 @@ if (action === 'subitemColumns') {
         'impresion-y-emplaque': 'Impresión y emplaque',
         'cama-plana': 'Impresión POP', 'impresion-pop': 'Impresión POP'
       };
-      const normal = n => normalizarNombre(n).replace(/[-_]+/g, ' ');
+      const normal = n =>
+        normalizarNombre(n)
+          .replace(/[-_]+/g, ' ')
+          .replace(/impresion y empaque/g, 'impresion y emplaque');
       const semanaISO = fecha => {
         const d = new Date(fecha + 'T00:00:00Z');
         if (!Number.isFinite(d.getTime())) throw new Error('Fecha inválida: ' + fecha);
@@ -497,31 +514,31 @@ if (action === 'subitemColumns') {
           const subitem = encontrados[0];
           if (!subitem) throw new Error('No se encontró el área: ' + area.nombre);
           const departamentoMonday =
-  normal(area.nombre) === 'impresion y emplaque'
-    ? 'Impresión y empaque'
-    : area.nombre;
+            normal(area.nombre) === 'impresion y emplaque'
+              ? 'Impresión y empaque'
+              : area.nombre;
 
-const tieneProgramacion =
-  !ot.pendienteProgramacion &&
-  area.horas > 0 &&
-  area.fechas.size > 0;
+          const tieneProgramacion =
+            !ot.pendienteProgramacion &&
+            area.horas > 0 &&
+            area.fechas.size > 0;
 
-const valores = {
-  numeric_mm38bfgx: String(area.horas),
+          const valores = {
+            numeric_mm38bfgx: String(area.horas),
+            color_mm3843fh: {
+              label: tieneProgramacion ? 'No iniciado' : 'Detenido'
+            },
+            color_mm72g95h: { label: departamentoMonday },
+            numeric_mm7yhwar: tieneProgramacion ? String(area.fechas.size) : '',
+            text_mm5be57e: tieneProgramacion && area.semanas.size === 1
+              ? [...area.semanas.keys()][0] : ''
+          };
 
-  color_mm72g95h: {
-    label: departamentoMonday
-  },
+          // Proteger estados existentes durante las pruebas.
+          if (editing || !/^OT-PRUEBA-/i.test(itemName)) {
+            delete valores.color_mm3843fh;
+          }
 
-  numeric_mm7yhwar: tieneProgramacion
-    ? String(area.fechas.size)
-    : '',
-
-  text_mm5be57e:
-    tieneProgramacion && area.semanas.size === 1
-      ? [...area.semanas.keys()][0]
-      : ''
-};
           if (ot.pendienteProgramacion || area.horas <= 0) {
             if (editing) {
               valores.timerange_mm4115x2 = null;
