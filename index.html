@@ -653,7 +653,7 @@ body:not(:has(#dashboard.active)) #kpis,body:not(:has(#dashboard.active)) #conte
       <button class="accent" onclick="abrirRapido()">⚡ Carga rápida</button>
       <button onclick="abrirSimulador()">🔍 Simulador</button>
       <button onclick="exportar()">📥 Exportar</button>
-      <button onclick="importarClick()">📂 Importar</button>
+      <button onclick="importarClick()" title="Importa personal y ausencias sin reemplazar las OT de Monday">📂 Importar personal</button>
       <button onclick="eliminarOTsDuplicadas()" title="Busca OT con el mismo número repetido y deja solo la versión más completa de cada una">🧹 Quitar OT duplicadas</button>
       <input type="file" id="fileInput" accept="application/json" style="display:none" onchange="importar(event)">
     </div>
@@ -4427,7 +4427,7 @@ function setPersonas(idx,v){
   const n=Math.max(1,parseInt(v)||1); const e=stageDraft[idx];
   e.personas=n;
   const rs=responsablesEtapa(e);
-  if(rs.length>n) e.responsables=rs.slice(0,n);
+  if(rs.length>n){e.responsables=rs.slice(0,n);e.responsableId=e.responsables[0]||null;}
   previewFechas();
 }
 function toggleResp(idx,wid){
@@ -4452,6 +4452,10 @@ function fmWorkerChoices(tmp,idx){
  const free=Math.max(0,cap-used);libre+=free;deficit+=Math.max(0,hhEtapaEnDia(e,iso)/n-free);
  });return {w,libre,deficit,fit:days.length>0&&deficit<.01};
  }).sort((a,b)=>Number(b.fit)-Number(a.fit)||b.libre-a.libre);
+}
+function limpiarResponsablesInvalidos(idx){
+  const e=stageDraft[idx];const permitidos=new Set((AREA_IDS.includes(e.areaId)?trabajadoresDeArea(e.areaId):TRABAJADORES).map(w=>w.id));
+  e.responsables=responsablesEtapa(e).filter(id=>permitidos.has(id));e.responsableId=e.responsables[0]||null;e.personas=Math.max(1,e.responsables.length);renderStageEditor();
 }
 function autoAsignar(idx){const e=stageDraft[idx],n=Math.max(1,Number(e.personas)||1),cand=fmWorkerChoices(fmDraftSchedule(),idx).filter(x=>x.fit);if(cand.length<n){alert('No hay suficientes trabajadores con capacidad diaria para esta etapa. Ajusta fechas, horas o cantidad de personas.');return;}e.responsables=cand.slice(0,n).map(x=>x.w.id);e.responsableId=e.responsables[0];e.personas=n;renderStageEditor();}
 function setEstadoEtapa(idx,est){ stageDraft[idx].estado=est; stageDraft[idx].avance=AVANCE[est]; previewFechas(); }
@@ -4518,7 +4522,7 @@ function previewFechas(){
       el.innerHTML=`▶ ${fCorta(parseISO(e.inicio))} → ${fCorta(parseISO(e.fin))} · ${durHoras(e).toFixed(1)}h reales · ${dias} día(s)`;}
     const src=stageDraft[idx],rs=responsablesEtapa(src),choices=fmWorkerChoices(tmp,idx),box=document.getElementById('fmWorkerChips'+idx),warn=document.getElementById('stWarn'+idx);
     if(box)box.innerHTML=choices.map(x=>`<span class="dep-chip worker-availability ${rs.includes(x.w.id)?'on':''} ${x.fit?'fit':x.libre>0?'partial':'full'}" title="${x.fit?'Cubre la etapa':'No cubre todas las horas diarias; faltan '+x.deficit.toFixed(1)+' HH'}" onclick="toggleResp(${idx},'${fmEsc(x.w.id)}')">${fmEsc(x.w.nombre)} <b class="worker-hours">(${Number(x.libre.toFixed(1))} h libres)</b> ${x.fit?'✓':'⚠'}</span>`).join('')+`<button class="auto-btn" onclick="autoAsignar(${idx})">⚡ Auto: mayor disponibilidad</button>`;
-    if(warn){const bad=choices.filter(x=>rs.includes(x.w.id)&&!x.fit);warn.innerHTML=!rs.length?'<span class="warn-txt">⚠ Sin responsable</span>':bad.length?`<span class="warn-txt">⚠ Capacidad diaria insuficiente: ${bad.map(x=>fmEsc(x.w.nombre)).join(', ')}</span>`:`<span class="ok-txt">✓ ${rs.length} persona(s) con capacidad estimada</span>`;}
+    if(warn){const bad=choices.filter(x=>rs.includes(x.w.id)&&!x.fit);const missing=rs.filter(id=>!choices.some(x=>x.w.id===id));warn.innerHTML=missing.length?`<span class="warn-txt">⚠ Responsable anterior no disponible en esta área. <button onclick="limpiarResponsablesInvalidos(${idx})">Revisar asignación</button></span>`:!choices.length?'<span class="warn-txt">⚠ Sin trabajadores registrados en esta área. Agrega personal desde Trabajadores.</span>':!rs.length?'<span class="warn-txt">⚠ Sin responsable</span>':bad.length?`<span class="warn-txt">⚠ Capacidad diaria insuficiente: ${bad.map(x=>fmEsc(x.w.nombre)).join(', ')}</span>`:`<span class="ok-txt">✓ ${rs.length} persona(s) con capacidad estimada</span>`;}
 
   });
   safe(renderAdvertenciaCapacidad,'Advertencia de capacidad');
@@ -4615,6 +4619,8 @@ async function guardarOTInterna() {
   const ot=document.getElementById('oOT').value.trim(), cliente=document.getElementById('oCliente').value.trim(), proyecto=document.getElementById('oProyecto').value.trim();
   if(!ot||!cliente||!proyecto){alert('Completa N° OT, Cliente y Proyecto');return;}
   if(!stageDraft.length){alert('Agrega al menos una etapa (o usa Autogenerar).');return;}
+  const invalida=stageDraft.find(e=>responsablesEtapa(e).some(id=>!(AREA_IDS.includes(e.areaId)?trabajadoresDeArea(e.areaId):TRABAJADORES).some(w=>w.id===id)));
+  if(invalida){alert('Revisa los responsables anteriores de '+(invalida.nombre||areaNombre(invalida.areaId))+' antes de guardar.');return;}
   // Evita duplicar el mismo Nro d OT (comparación sin mayúsculas/espacios extra), salvo que
   // sea la misma OT que se está editando.
   const otNorm=ot.toLowerCase();
@@ -5460,9 +5466,49 @@ function exportar(){
 }
 function importarClick(){document.getElementById('fileInput').click();}
 function importar(ev){
-  const file=ev.target.files[0];if(!file)return;const r=new FileReader();
-  r.onload=e=>{try{const d=JSON.parse(e.target.result);if(d.ots)OTS=d.ots;if(d.capacidadSemanal)capacidadSemanal=d.capacidadSemanal;if(d.feriadosSemanal)feriadosSemanal=d.feriadosSemanal;if(d.feriadosFecha)FERIADOS_FECHA=d.feriadosFecha;if(d.tareasDiseno)TAREAS_DISENO=d.tareasDiseno;if(d.trabajadores)TRABAJADORES=d.trabajadores;if(d.salidas)SALIDAS=d.salidas;if(d.ausenciasTrabajador)ausenciasTrabajador=d.ausenciasTrabajador;if(d.actividadesApoyo)ACTIVIDADES_APOYO=d.actividadesApoyo;if(Array.isArray(d.incidenciasPersonal))INCIDENCIAS_PERSONAL=d.incidenciasPersonal;if(Array.isArray(d.planVerano))PLAN_VERANO=d.planVerano;if(d.historialSemanal)historialSemanal=d.historialSemanal;if(d.acuerdosReunion)ACUERDOS_REUNION=d.acuerdosReunion;if(Array.isArray(d.horasExtras))HORAS_EXTRAS=d.horasExtras;if(Array.isArray(d.urgencias))URGENCIAS=d.urgencias;unificarEmplaqueImpresionGrafica();OTS.forEach(migrarOT);OTS.forEach(limpiarDisenoGrafico);SALIDAS.forEach(migrarSalida);guardar();render();alert('Datos importados correctamente.');}catch(err){alert('Archivo inválido.');}};
-  r.readAsText(file); ev.target.value='';
+  const file=ev.target.files[0]; ev.target.value=''; if(!file)return;
+  const r=new FileReader();
+  r.onerror=()=>alert('No se pudo leer el archivo.');
+  r.onload=()=>{
+    try{
+      if(guardandoOT||document.getElementById('modalOT').classList.contains('show')) throw new Error('Cierra el editor de OT antes de importar.');
+      const d=JSON.parse(r.result);
+      if(!Array.isArray(d.trabajadores)||!d.trabajadores.length)throw new Error('El respaldo no contiene trabajadores.');
+      const ids=new Set(), mapa=new Map(), usados=new Set(TRABAJADORES.map(w=>String(w.id)));
+      const normal=v=>String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+      const identidad=w=>normal(w.nombre)+'|'+(w.areaId==='impresion-grafica'?'emplaque':w.areaId);
+      const nuevos=d.trabajadores.map(w=>{
+        if(!w||typeof w.id!=='string'||! /^[A-Za-z0-9_-]+$/.test(w.id)||ids.has(w.id)||typeof w.nombre!=='string'||!w.nombre.trim()||/[<>]/.test(w.nombre))throw new Error('Trabajador inválido o ID duplicado.');
+        ids.add(w.id);
+        const areaId=w.areaId==='impresion-grafica'?'emplaque':w.areaId;
+        if(!AREA_IDS.includes(areaId)||!Number.isFinite(Number(w.horasSemana))||Number(w.horasSemana)<0)throw new Error('Área u horas inválidas en el respaldo.');
+        const prev=TRABAJADORES.find(x=>(x.id===w.id||x.origenNicoleId===w.id)&&identidad(x)===identidad(w));
+        let id=prev?String(prev.id):'nicole_'+w.id;
+        if(!prev){while(usados.has(id))id+='_' ;}
+        if([...mapa.values()].includes(id))throw new Error('Identificadores de trabajadores ambiguos.');
+        usados.add(id); mapa.set(w.id,id);
+        return {...w,id,areaId,horasSemana:Number(w.horasSemana),origenNicoleId:w.origenNicoleId||w.id};
+      });
+      const nuevasAusencias={...ausenciasTrabajador};
+      for(const w of nuevos){
+        const origen=[...mapa.entries()].find(([,id])=>id===w.id)[0];
+        if(d.ausenciasTrabajador&&Object.prototype.hasOwnProperty.call(d.ausenciasTrabajador,origen)){
+          const a=d.ausenciasTrabajador[origen];
+          if(!a||typeof a!=='object'||Array.isArray(a))throw new Error('Registro de ausencias inválido.');
+          nuevasAusencias[w.id]={...a};
+        }
+      }
+      const nuevosIds=new Set(nuevos.map(w=>w.id));
+      const pendientes=OTS.reduce((n,o)=>n+(o.etapas||[]).filter(e=>responsablesEtapa(e).some(id=>!nuevosIds.has(id))).length,0);
+      if(!confirm(`Importar ${nuevos.length} trabajadores y sus ausencias?\nNo se importarán ni reemplazarán las OT de Monday.\n${pendientes} etapas existentes tienen responsables que no coinciden y deberán revisarse.\nExporta un respaldo antes de continuar si necesitas conservar el equipo anterior.`))return;
+      // No se reutilizan IDs de personas distintas; no se alteran etapas ni sus fechas.
+      TRABAJADORES=nuevos; ausenciasTrabajador=nuevasAusencias;
+      if(d.feriadosFecha&&typeof d.feriadosFecha==='object'&&!Array.isArray(d.feriadosFecha))FERIADOS_FECHA={...FERIADOS_FECHA,...d.feriadosFecha};
+      guardar();render();
+      alert(`Personal importado: ${nuevos.length} trabajadores. Las OT no fueron reemplazadas.${pendientes?' Revisa los responsables antiguos antes de editar esas etapas.':''}`);
+    }catch(err){alert('No se pudo importar el personal: '+err.message);}
+  };
+  r.readAsText(file);
 }
 
 
